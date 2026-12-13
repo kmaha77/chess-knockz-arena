@@ -1,0 +1,56 @@
+{
+  "project_info": {
+    "project_number": "431702421662",
+    "firebase_url": "https://chess-knock-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "chess-knock",
+    "storage_bucket": "chess-knock.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:431702421662:android:2a3aafcea7ac21d6cf8b8f",
+        "android_client_info": {
+          "package_name": "com.chessknockz.duelarena"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "431702421662-efv8nheu8g7hieh4r5uokh0ha6uhr5cp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.chessknockz.duelarena",
+            "certificate_hash": "2ef1c152be711d2e5089e3ecba3eb2404e9283a7"
+          }
+        },
+        {
+          "client_id": "431702421662-no2g4793bun721usf2df241if4q8i0pi.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.chessknockz.duelarena",
+            "certificate_hash": "1d1c2d6d2e2634fe7e808691c49a930e4b6672db"
+          }
+        },
+        {
+          "client_id": "431702421662-gg5loj8581vbq6l8o9qmfgkugh579eqr.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDcDlz44ddsdxe6P5XsyISu54Xs4PURd5g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "431702421662-gg5loj8581vbq6l8o9qmfgkugh579eqr.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

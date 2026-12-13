@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy - Chess Knockz Duel Arena</title>
+  <style>
+    body{font:16px/1.65 system-ui,-apple-system,Segoe UI,sans-serif;max-width:850px;margin:40px auto;padding:0 20px;color:#202124}
+    h1,h2{line-height:1.25} h2{margin-top:30px} a{color:#1457a6}
+  </style>
+</head>
+<body>
+  <h1>Privacy Policy — Chess Knockz Duel Arena</h1>
+  <p><strong>Last updated:</strong> December 6, 2026</p>
+  <p>This policy describes information handled by Chess Knockz Duel Arena ("Chess Knockz", "we", "our") in the Android app and web app hosted at <code>chess-knock.web.app</code>.</p>
+
+  <h2>1. Information handled by the app</h2>
+  <ul>
+    <li><strong>Email and password accounts:</strong> email address, player name, country and chess level. Passwords are stored by the multiplayer server as salted password hashes, not as readable passwords.</li>
+    <li><strong>Google sign-in:</strong> Firebase Authentication provides a Firebase user identifier, email address and, when available, display name and email-verification status. The multiplayer service links that Firebase identifier to a Chess Knockz player record.</li>
+    <li><strong>Guest sessions:</strong> the app creates a random device session key. The multiplayer service stores a SHA-256 digest of that key with the guest player record so the guest session can be restored on that device.</li>
+    <li><strong>Gameplay and profile information:</strong> player name, country, rating, wins, losses, draws, game totals, ranked XP, match results, match moves/PGN, saved rooms and profile preferences or practice history. Some profile information is stored locally on the device; Google-linked profile data may also be stored in Firebase Realtime Database.</li>
+    <li><strong>Multiplayer communications:</strong> room and matchmaking events are processed to operate live games. In-room chat messages are relayed to connected players; the application server's account store does not add chat messages to its saved match-history records.</li>
+    <li><strong>Technical information:</strong> the multiplayer service processes connection and IP information for rate limiting, authentication and service operation. The app also uses advertising and platform SDKs which may process device, app and advertising interaction information as described by their providers.</li>
+  </ul>
+
+  <h2>2. How information is used</h2>
+  <ul>
+    <li>Sign players in, maintain accounts and restore guest sessions.</li>
+    <li>Operate matchmaking, friend rooms, live games, ratings, rankings and match history.</li>
+    <li>Save supported profile preferences and progress, and provide customer support.</li>
+    <li>Protect the service, rate-limit authentication attempts and troubleshoot reliability.</li>
+    <li>Display ads through Google Mobile Ads / AdMob.</li>
+  </ul>
+
+  <h2>3. Service providers</h2>
+  <p>The app integrates Firebase Authentication and Firebase Realtime Database, Google Mobile Ads / AdMob, and a multiplayer server that processes account and game data. The web experience is hosted using Firebase Hosting. These providers process information under their own terms and privacy policies. Their processing may change as their services and SDKs are updated.</p>
+
+  <h2>4. Storage and security</h2>
+  <p>Account and gameplay data is stored while needed to provide the service. The multiplayer service uses signed session tokens and stores email passwords as salted hashes. Production Android multiplayer builds are configured to use an HTTPS server URL; the corresponding live connection should use WSS. Security also depends on correct production hosting, Firebase rules, secret configuration and provider controls. No internet service can guarantee absolute security.</p>
+
+  <h2>5. Retention and deletion</h2>
+  <p>You can start account deletion from Settings → Delete Account in the app. The deletion process removes the corresponding multiplayer player record, linked device mapping, saved rooms and match records, and, for Google-linked accounts, the Firebase profile subtree and Firebase Authentication identity. If deletion cannot be confirmed, the app keeps the local session and displays an error so you can retry. Provider-managed backups, logs or records retained where legally required may remain for their applicable retention periods.</p>
+  <p>For help, email <a href="mailto:support@tutorgemini.com">support@tutorgemini.com</a>. See the <a href="/data-deletion.html">Data Deletion Instructions</a>.</p>
+
+  <h2>6. Contact</h2>
+  <p>Privacy and deletion requests: <a href="mailto:support@tutorgemini.com">support@tutorgemini.com</a>.</p>
+</body>
+</html>

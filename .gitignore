@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.data/
+.env
+.env.*
+!.env.example
+*.log
+android/.gradle/
+android/**/build/
+android/local.properties
+android/app/chessknockz-release.jks
+android/app/key.properties
+
+android/app/release/

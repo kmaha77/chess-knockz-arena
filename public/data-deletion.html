@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Account and Data Deletion - Chess Knockz Duel Arena</title>
+  <style>
+    body{font:16px/1.65 system-ui,-apple-system,Segoe UI,sans-serif;max-width:850px;margin:40px auto;padding:0 20px;color:#202124}
+    h1,h2{line-height:1.25} h2{margin-top:30px} a{color:#1457a6}
+  </style>
+</head>
+<body>
+  <h1>Account and Data Deletion — Chess Knockz Duel Arena</h1>
+  <p><strong>Last updated:</strong> December 6, 2026</p>
+  <p>Players can request deletion of their Chess Knockz account and associated data. The app supports Guest, Email/Password and Google sign-in.</p>
+
+  <h2>Delete from within the app</h2>
+  <ol>
+    <li>Open Chess Knockz Duel Arena.</li>
+    <li>Open Settings.</li>
+    <li>Select <strong>Delete Account</strong> and confirm the request.</li>
+    <li>For a Google-linked account, keep the same Google account signed in and complete any requested re-authentication. The app will report whether the server confirmed deletion.</li>
+  </ol>
+
+  <h2>Request deletion by email</h2>
+  <ol>
+    <li>Email <a href="mailto:support@tutorgemini.com">support@tutorgemini.com</a> with the subject <strong>Data Deletion Request — Chess Knockz Duel Arena</strong>.</li>
+    <li>State whether you used Guest, Email/Password or Google sign-in. For a registered account, include the account email address. For a Guest account, include the player name and approximate last-use date. Do not send your password or Google credentials.</li>
+    <li>We may ask for reasonable information to verify control of the account before processing the request.</li>
+  </ol>
+
+  <h2>Data removed</h2>
+  <p>When an in-app deletion is confirmed, the multiplayer service removes the player account record, the device-key mapping associated with that player, stored rooms involving that player, and saved match-history entries involving that player. For Google-linked accounts, the process also removes the Firebase Realtime Database data under that user's <code>users/{uid}</code> path and deletes the Firebase Authentication identity. The app clears its local profile and session after receiving confirmation from the multiplayer server.</p>
+  <p>Guest deletion removes the server-side guest record and its device mapping when the guest has a valid server session. If the device is offline or the server cannot confirm the operation, local-only data can be cleared on that device, but server-side deletion has not been confirmed; reconnect and retry or email support.</p>
+
+  <h2>Retention exceptions</h2>
+  <p>Provider-managed backups, infrastructure logs, security records or records that must be retained to comply with law may remain for the applicable retention period. These are not available through the app's live account or match-history interface.</p>
+
+  <h2>Contact</h2>
+  <p>Deletion requests: <a href="mailto:support@tutorgemini.com">support@tutorgemini.com</a>.</p>
+  <p><a href="/privacy.html">Privacy Policy</a></p>
+</body>
+</html>

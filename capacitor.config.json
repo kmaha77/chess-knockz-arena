@@ -1,0 +1,14 @@
+﻿{
+    "appId":  "com.chessknockz.duelarena",
+    "appName":  "Chess Knockz Duel Arena",
+    "webDir":  "dist",
+    "plugins":  {
+                    "FirebaseAuthentication":  {
+                                                   "skipNativeAuth":  false,
+                                                   "providers":  [
+                                                                     "google.com"
+                                                                 ],
+                                                   "useCredentialManager":  false
+                                               }
+                }
+}

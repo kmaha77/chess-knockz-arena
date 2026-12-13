@@ -1,0 +1,31 @@
+CHESS KNOCKZ DUEL ARENA - THIRD-PARTY OPEN SOURCE LICENSES
+==========================================================
+
+1. Stockfish 19 Lite (Chess Engine)
+   License: GNU General Public License v3.0 (GPLv3)
+   Copyright (C) 2004-2026 The Stockfish developers (see AUTHORS file)
+   Full License Text: https://www.gnu.org/licenses/gpl-3.0.en.html
+   Corresponding Source Code: https://github.com/official-stockfish/Stockfish
+   Note: Stockfish is free software; you can redistribute it and/or modify it
+   under the terms of the GNU General Public License as published by the Free
+   Software Foundation, either version 3 of the License, or (at your option)
+   any later version.
+
+2. React
+   License: MIT License
+   Copyright (c) Meta Platforms, Inc. and affiliates.
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, subject to the MIT License terms.
+
+3. Capacitor & Capacitor Community AdMob
+   License: MIT License
+   Copyright (c) 2017-present Drifty Co. / Ionic & Capacitor Community Contributors.
+   Licensed under the MIT License.
+
+4. Lichess Puzzle Database (2,000 Puzzles)
+   License: CC0 1.0 Universal (Public Domain Dedication)
+   Source: https://database.lichess.org/#puzzles
+   License Text: https://creativecommons.org/publicdomain/zero/1.0/

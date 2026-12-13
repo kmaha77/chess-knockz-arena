@@ -1,0 +1,1280 @@
+/* Chess Knockz Academy v5 — lesson navigation + guided board learning */
+.academy-lesson-jumpbar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:-3px 0 15px;padding:12px 14px;border:1px solid var(--line);border-radius:13px;background:linear-gradient(135deg,var(--panel2),var(--panel));}
+.academy-lesson-jumpbar label{display:grid;gap:6px;min-width:0;flex:1;max-width:560px;}
+.academy-lesson-jumpbar label>span{color:var(--muted2);font-size:8px;font-weight:900;letter-spacing:1px;}
+.academy-lesson-jumpbar select{width:100%;min-width:0;min-height:39px;padding:8px 34px 8px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);font-family:inherit;font-size:10px;font-weight:600;cursor:pointer;}
+.academy-jump-progress{display:grid;gap:2px;flex:0 0 auto;text-align:right;}
+.academy-jump-progress b{color:var(--gold);font:700 17px 'Space Grotesk',sans-serif;}
+.academy-jump-progress span{color:var(--muted2);font-size:8px;}
+.academy-resume-panel{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:17px 0 10px;padding:14px 16px;border:1px solid #c49b4d55;border-radius:13px;background:linear-gradient(120deg,#d4ad6018,var(--panel));}
+.academy-resume-panel>div{display:grid;gap:4px;min-width:0;}
+.academy-resume-panel>div>b{overflow:hidden;color:var(--text);font:700 13px 'Space Grotesk',sans-serif;text-overflow:ellipsis;white-space:nowrap;}
+.academy-resume-panel>div>small{color:var(--muted);font-size:9px;line-height:1.45;}
+.academy-resume-panel>.academy-primary-button{flex:0 0 auto;}
+.academy-interactive-board{overflow:hidden;}
+.academy-board-state{flex:0 0 auto;padding:5px 9px;border:1px solid #c49b4d44;border-radius:999px;background:#c49b4d14;color:var(--gold);font-size:8px;font-weight:900;letter-spacing:.4px;}
+.academy-board-modebar{display:flex;gap:7px;margin:-1px 0 13px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);}
+.academy-board-modebar button{flex:1;min-height:34px;padding:6px 10px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted);font-size:9px;font-weight:800;transition:background .15s,border-color .15s,color .15s;}
+.academy-board-modebar button.active{border-color:#c49b4d66;background:var(--panel);color:var(--text);box-shadow:0 2px 6px #00000012;}
+.academy-board-stage{width:100%;max-width:580px;margin:0 auto;padding:10px;border:1px solid var(--line);border-radius:13px;background:var(--panel2);}
+.academy-board-caption{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:9px 2px 0;color:var(--muted2);font-size:8px;font-weight:800;}
+.academy-board-turn{display:flex;align-items:center;gap:7px;color:var(--muted);}
+.academy-turn-dot{width:8px;height:8px;border-radius:50%;border:1px solid #0004;box-shadow:0 0 0 2px var(--panel);}
+.academy-turn-dot.white{background:#f8f2e6;}
+.academy-turn-dot.black{background:#232323;}
+.academy-demo-counter{color:var(--gold);font-size:8px;font-weight:900;letter-spacing:.6px;}
+.academy-demo-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:11px;}
+.academy-demo-controls button{min-height:35px;}
+.academy-demo-controls button:disabled{opacity:.42;cursor:not-allowed;}
+.academy-square:disabled{opacity:1;cursor:default;}
+.academy-interactive-board .academy-board-message{min-height:48px;}
+.academy-interactive-board .academy-board{touch-action:manipulation;}
+.academy-interactive-board .academy-board-wrap{padding:0 1px;}
+.academy-interactive-board .academy-board .academy-square:focus-visible{z-index:3;outline:3px solid #f3cb64;outline-offset:-3px;}
+@media(max-width:680px){
+  .academy-lesson-jumpbar{align-items:stretch;gap:9px;margin-bottom:11px;padding:10px;}
+  .academy-lesson-jumpbar select{min-height:38px;font-size:10px;}
+  .academy-jump-progress{align-self:center;}
+  .academy-resume-panel{align-items:flex-start;flex-direction:column;gap:10px;padding:12px;}
+  .academy-resume-panel>.academy-primary-button{width:100%;}
+  .academy-board-modebar{margin-bottom:10px;}
+  .academy-board-stage{padding:7px;}
+  .academy-demo-controls{display:grid;grid-template-columns:1fr 1fr;}
+  .academy-demo-controls button:last-child{grid-column:1/-1;}
+  .academy-board-state{font-size:7px;padding:4px 7px;}
+}
+
+
+/* v6 lesson page: clean hierarchy, custom grouped lesson picker, puzzle-matched board */
+.academy-lesson-page-clean{padding-bottom:30px}
+.academy-lesson-heading-clean{align-items:flex-start;gap:14px;margin:2px 0 16px}
+.academy-lesson-heading-clean .academy-lesson-heading-copy{min-width:0;flex:1}
+.academy-lesson-heading-clean h1{max-width:780px;margin:6px 0 7px;font-size:clamp(23px,5vw,31px);line-height:1.12;letter-spacing:-.55px;overflow-wrap:anywhere}
+.academy-lesson-heading-clean p{max-width:680px;font-size:12px;line-height:1.55}
+.academy-lesson-heading-clean .academy-duration{margin-top:5px}
+.academy-lesson-navigator{position:relative;z-index:12;display:grid;gap:10px;margin:0 0 14px;padding:13px 14px 12px;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:0 3px 12px #10182808}
+.academy-navigator-topline,.academy-navigator-bottomline{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.academy-navigator-topline>div:first-child{display:grid;gap:3px}
+.academy-navigator-kicker{color:var(--muted2);font-size:8px;font-weight:900;letter-spacing:1.15px}
+.academy-navigator-topline strong{color:var(--text);font:700 15px/1.2 'Space Grotesk',sans-serif}
+.academy-navigator-topline strong span,.academy-navigator-completion span,.academy-navigator-bottomline>span{color:var(--muted2)}
+.academy-navigator-completion{display:grid;gap:1px;text-align:right}
+.academy-navigator-completion b{color:var(--gold);font:700 18px/1.1 'Space Grotesk',sans-serif}
+.academy-navigator-completion span,.academy-navigator-bottomline>span{font-size:9px}
+.academy-navigator-track{height:6px;overflow:hidden;border-radius:99px;background:var(--line)}
+.academy-navigator-track span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#3d956b,#77bd8b);transition:width .25s}
+.academy-navigator-menu-wrap{position:relative}
+.academy-navigator-trigger{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:0 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);font-family:inherit;font-size:10px;font-weight:700;line-height:1.2;white-space:nowrap}
+.academy-navigator-trigger>svg:first-child{color:var(--gold)}
+.academy-navigator-trigger>svg:last-child{transition:transform .18s}
+.academy-navigator-trigger.open>svg:last-child{transform:rotate(180deg)}
+.academy-navigator-backdrop{position:fixed;z-index:30;inset:0;width:100%;height:100%;border:0;background:#0b1220a6}
+.academy-navigator-popover{position:absolute;z-index:31;top:calc(100% + 9px);right:0;width:min(390px,calc(100vw - 34px));max-height:min(64vh,570px);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line);border-radius:13px;background:var(--panel);box-shadow:0 18px 48px #050b1680}
+.academy-navigator-popover-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 14px;border-bottom:1px solid var(--line);background:var(--panel2)}
+.academy-navigator-popover-head>div{display:grid;gap:3px}
+.academy-navigator-popover-head b{color:var(--text);font:700 13px 'Space Grotesk',sans-serif}
+.academy-navigator-popover-head span{color:var(--muted2);font-size:9px}
+.academy-navigator-popover-head button{width:29px;height:29px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--muted);font-size:20px}
+.academy-navigator-list{overflow-y:auto;overscroll-behavior:contain;padding:5px 10px 12px}
+.academy-navigator-group{padding-top:8px}
+.academy-navigator-group-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 5px 6px;color:var(--muted2);font-size:8px;font-weight:900;letter-spacing:.75px;text-transform:uppercase}
+.academy-navigator-group-head small{color:var(--muted2);font-size:8px;letter-spacing:0}
+.academy-navigator-item{width:100%;min-height:42px;display:grid;grid-template-columns:27px minmax(0,1fr) 22px;align-items:center;gap:9px;padding:7px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text);text-align:left}
+.academy-navigator-item+.academy-navigator-item{margin-top:2px}
+.academy-navigator-item:hover{background:var(--panel2)}
+.academy-navigator-item.current{border-color:#3d956b55;background:#3d956b12}
+.academy-navigator-item-number{color:var(--muted2);font:700 9px 'Space Grotesk',sans-serif}
+.academy-navigator-item-title{min-width:0;color:var(--text);font-size:10px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.academy-navigator-item.current .academy-navigator-item-title{font-weight:850}
+.academy-navigator-item-status{display:grid;place-items:center;color:#3d956b}
+.academy-current-dot,.academy-empty-dot{width:9px;height:9px;display:block;border-radius:50%}
+.academy-current-dot{background:#3d956b;box-shadow:0 0 0 3px #3d956b24}
+.academy-empty-dot{border:1.5px solid var(--muted2)}
+.academy-lesson-layout-clean{grid-template-columns:minmax(0,1fr) 205px;gap:13px}
+.academy-lesson-main{gap:11px}
+.academy-explanation-card .academy-section-heading{margin-bottom:10px}
+.academy-explanation-card .academy-step-list{gap:11px}
+.academy-explanation-card .academy-step-list p{font-size:11px;line-height:1.6}
+.academy-explanation-card .academy-example p,.academy-explanation-card .academy-mistake p{font-size:10px;line-height:1.6}
+/* Exact classic green/ivory palette used by the Chess Knockz puzzle board. */
+.academy-interactive-board .academy-board{border:4px solid #27344a;border-radius:5px;background:#27344a;box-shadow:0 7px 22px #07111f24}
+.academy-interactive-board .academy-square.light{background:#eeeed2}
+.academy-interactive-board .academy-square.dark{background:#769656}
+.academy-interactive-board .academy-square.last{background-image:linear-gradient(#f4d35e66,#f4d35e66)}
+.academy-interactive-board .academy-square.selected{box-shadow:inset 0 0 0 3px #f3cb4f}
+.academy-interactive-board .academy-square.target:after{background:#236b48bd;box-shadow:0 1px 4px #0004}
+.academy-interactive-board .academy-square.target:has(.academy-piece):after{border-color:#236b48d9}
+.academy-interactive-board .academy-square.light .academy-rank-label,.academy-interactive-board .academy-square.light .academy-file-label{color:#647b43}
+.academy-interactive-board .academy-square.dark .academy-rank-label,.academy-interactive-board .academy-square.dark .academy-file-label{color:#f2f1d9}
+.academy-interactive-board .academy-board-stage{max-width:600px;padding:8px;border-radius:11px;background:var(--panel2)}
+.academy-interactive-board .academy-board-modebar button{min-height:39px;font-size:10px}
+.academy-interactive-board .academy-practice-head h3{font-size:14px}
+@media(max-width:680px){
+ .academy-lesson-heading-clean{gap:8px;margin-bottom:13px}
+ .academy-lesson-heading-clean h1{font-size:24px;line-height:1.13}
+ .academy-lesson-heading-clean p{font-size:11px;line-height:1.55}
+ .academy-lesson-heading-clean .academy-duration{padding:6px 8px;font-size:8px}
+ .academy-lesson-navigator{gap:9px;padding:11px 12px;margin-bottom:11px}
+ .academy-navigator-topline strong{font-size:14px}
+ .academy-navigator-bottomline{align-items:center}
+ .academy-navigator-bottomline>span{max-width:48%;line-height:1.35}
+ .academy-navigator-trigger{min-height:36px;padding:0 9px;font-size:9px}
+ .academy-navigator-popover{position:fixed;top:auto;right:12px;bottom:calc(88px + env(safe-area-inset-bottom));left:12px;width:auto;max-height:min(66dvh,590px);border-radius:15px}
+ .academy-navigator-item{min-height:43px}
+ .academy-navigator-item-title{font-size:11px}
+ .academy-lesson-layout-clean{grid-template-columns:minmax(0,1fr);gap:10px}
+ .academy-lesson-aside{grid-template-columns:1fr 1fr}
+ .academy-explanation-card .academy-step-list p{font-size:10px}
+ .academy-interactive-board .academy-board-stage{padding:6px}
+ .academy-interactive-board .academy-board{width:min(100%,calc(100vw - 54px))}
+}
+
+
+/* v7: fixed lesson workspace — no page scroll, one clear action at a time */
+.main-area:has(.academy-fixed-root) { overflow: hidden !important; padding-bottom: 0 !important; }
+.main-area:has(.academy-fixed-root) > .page-content.academy-fixed-root {
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: calc(100dvh - var(--ck-safe-top, 28px) - var(--ck-topbar-h, 48px) - var(--ck-nav-clearance, 44px) - 52px - env(safe-area-inset-bottom, 0px)) !important;
+  min-height: 0 !important; max-height: calc(100dvh - var(--ck-safe-top, 28px) - var(--ck-topbar-h, 48px) - var(--ck-nav-clearance, 44px) - 52px - env(safe-area-inset-bottom, 0px)) !important;
+  overflow: hidden !important; overscroll-behavior: none !important;
+  padding: 7px 11px 8px !important; margin: 0 auto !important; box-sizing: border-box !important;
+}
+.main-area:has(.academy-fixed-root) > .app-footer { display: none !important; }
+.academy-fixed-root { color: var(--text); }
+.academy-fixed-lesson { width: min(100%, 920px); height: 100%; min-height: 0; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; overflow: hidden; box-sizing: border-box; }
+.academy-fixed-header { flex: 0 0 auto; min-width: 0; display: grid; grid-template-columns: 32px minmax(0,1fr) auto; align-items: start; gap: 8px; }
+.academy-fixed-back { width: 30px; height: 32px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--muted); display: grid; place-items: center; }
+.academy-fixed-heading { min-width: 0; }
+.academy-fixed-eyebrow { color: var(--gold); font-size: 7px; line-height: 1.25; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.academy-fixed-eyebrow span { color: var(--muted2); padding: 0 2px; }
+.academy-fixed-heading h1 { color: var(--text); font: 700 clamp(18px,4.4vw,25px)/1.08 'Space Grotesk',sans-serif; letter-spacing: -.45px; margin: 3px 0 3px; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.academy-fixed-heading p { color: var(--muted); font-size: 9px; line-height: 1.35; margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.academy-fixed-duration { margin-top: 2px; display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--muted); font-size: 8px; font-weight: 800; white-space: nowrap; }
+.academy-fixed-coursebar { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 7px 9px 6px; display: grid; gap: 5px; }
+.academy-fixed-coursebar-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.academy-fixed-picker-trigger { min-width: 0; min-height: 29px; display: inline-flex; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel2); color: var(--text); font: 700 9px/1 inherit; }
+.academy-fixed-picker-trigger svg:first-child { color: var(--gold); }
+.academy-fixed-picker-trigger svg:last-child { margin-left: 5px; color: var(--muted2); }
+.academy-fixed-picker-trigger.is-open { border-color: #769656; }
+.academy-fixed-count { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.academy-fixed-count b { color: var(--gold); font: 700 15px/1 'Space Grotesk',sans-serif; }
+.academy-fixed-count span { color: var(--muted2); font-size: 8px; }
+.academy-fixed-progress { height: 4px; overflow: hidden; border-radius: 99px; background: var(--line); }
+.academy-fixed-progress span { display: block; height: 100%; border-radius: inherit; background: #769656; transition: width .2s; }
+.academy-fixed-course-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--muted2); font-size: 7px; line-height: 1.2; }
+.academy-fixed-stepper { flex: 0 0 auto; min-height: 33px; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
+.academy-fixed-step { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted2); font: 700 9px/1 inherit; }
+.academy-fixed-step-number { width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; background: var(--panel2); color: var(--muted2); font-size: 8px; }
+.academy-fixed-step.active { border-color: #769656; background: #76965613; color: var(--text); }
+.academy-fixed-step.active .academy-fixed-step-number,.academy-fixed-step.visited .academy-fixed-step-number { background: #769656; color: #fff; }
+.academy-fixed-stage { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 6px; }
+.academy-fixed-concept { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); padding: 7px 9px 6px; }
+.academy-fixed-concept-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.academy-fixed-concept-top>span { color: var(--gold); font-size: 7px; font-weight: 900; letter-spacing: .9px; }
+.academy-fixed-concept>p { margin: 5px 0 4px; color: var(--text); font-size: 10px; line-height: 1.42; font-weight: 600; }
+.academy-fixed-idea-dots { display: flex; gap: 4px; align-items: center; }
+.academy-fixed-idea-dots button { width: 6px; height: 6px; padding: 0; border: 0; border-radius: 99px; background: var(--line); }
+.academy-fixed-idea-dots button.active { width: 17px; background: #769656; }
+.academy-fixed-idea-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding-top: 4px; }
+.academy-fixed-idea-actions button { min-height: 21px; display: inline-flex; align-items: center; gap: 2px; border: 0; padding: 0; background: transparent; color: var(--gold); font-size: 8px; font-weight: 800; }
+.academy-fixed-idea-actions button:disabled { opacity: .3; }
+.academy-fixed-idea-actions>span { color: var(--muted2); font-size: 7px; }
+.academy-practice-compact { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; justify-content: flex-start; gap: 4px; padding: 5px 7px !important; overflow: hidden; box-sizing: border-box; }
+.academy-practice-compact .academy-practice-head { flex: 0 0 auto; margin: 0 0 1px; min-height: 20px; }
+.academy-practice-compact .academy-practice-head .academy-eyebrow { font-size: 6px; letter-spacing: .8px; }
+.academy-practice-compact .academy-practice-head h3 { margin: 1px 0 0; font-size: 10px; line-height: 1.1; }
+.academy-practice-compact .academy-board-state { padding: 3px 6px; font-size: 6px; }
+.academy-practice-compact .academy-board-modebar { flex: 0 0 auto; margin: 0; padding: 2px; gap: 3px; }
+.academy-practice-compact .academy-board-modebar button { min-height: 26px; padding: 4px; font-size: 8px; }
+.academy-practice-compact .academy-board-stage { flex: 1 1 auto; min-height: 0; width: 100%; max-width: none; margin: 0 auto; padding: 4px; display: flex; flex-direction: column; justify-content: center; gap: 2px; border-radius: 8px; }
+.academy-practice-compact .academy-board-wrap { flex: 1 1 auto; min-height: 0; display: grid; place-items: center; padding: 0; }
+.academy-practice-compact .academy-board { width: min(100%, 38dvh, 430px); max-width: 100%; aspect-ratio: 1; display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); grid-template-rows: repeat(8,minmax(0,1fr)); padding: 0; border: 3px solid #2b3a24; border-radius: 4px; overflow: hidden; }
+.academy-practice-compact .academy-square.light { background: #eeeed2 !important; }
+.academy-practice-compact .academy-square.dark { background: #769656 !important; }
+.academy-practice-compact .academy-square { min-width: 0; min-height: 0; padding: 0; }
+.academy-practice-compact .academy-piece { font-size: clamp(21px,7.8vw,42px); line-height: 1; }
+.academy-practice-compact .academy-rank-label,.academy-practice-compact .academy-file-label { font-size: 6px; }
+.academy-practice-compact .academy-board-caption { flex: 0 0 auto; margin: 3px 2px 0; font-size: 7px; }
+.academy-practice-compact .academy-board-message { flex: 0 0 auto; min-height: 28px; max-height: 38px; display: flex; align-items: center; gap: 6px; margin: 0; padding: 5px 7px; overflow: hidden; border-radius: 7px; font-size: 8px; line-height: 1.3; }
+.academy-practice-compact .academy-board-message svg { width: 12px; flex: 0 0 12px; }
+.academy-practice-compact .academy-demo-controls { flex: 0 0 auto; margin: 0; gap: 5px; }
+.academy-practice-compact .academy-demo-controls button { min-height: 27px; padding: 4px 7px; font-size: 7px; }
+.academy-practice-compact .academy-fineprint { display: none; }
+.academy-fixed-example,.academy-fixed-practice-tip { flex: 0 0 auto; min-width: 0; display: flex; align-items: flex-start; gap: 7px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted); font-size: 8px; line-height: 1.35; }
+.academy-fixed-example b { flex: 0 0 auto; color: var(--gold); font-size: 8px; }
+.academy-fixed-example span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.academy-fixed-task { flex: 0 0 auto; display: grid; gap: 3px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.academy-fixed-task-label { color: var(--gold); font-size: 7px; font-weight: 900; letter-spacing: 1px; }
+.academy-fixed-task b { color: var(--text); font: 700 12px 'Space Grotesk',sans-serif; }
+.academy-fixed-task p { margin: 0; color: var(--muted); font-size: 8px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.academy-fixed-practice-tip svg { flex: 0 0 auto; color: var(--gold); }
+.academy-fixed-footer { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr); gap: 7px; padding-top: 1px; }
+.academy-fixed-footer button,.academy-fixed-primary,.academy-fixed-secondary { min-width: 0; min-height: 35px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 9px; border-radius: 9px; font: 800 9px/1.2 inherit; }
+.academy-fixed-primary { border: 1px solid #66864c; background: #769656; color: #fff; }
+.academy-fixed-primary:disabled { opacity: .4; }
+.academy-fixed-secondary { border: 1px solid var(--line); background: var(--panel); color: var(--muted); }
+.academy-fixed-check-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; overflow: hidden; }
+.academy-fixed-quiz,.academy-fixed-recap { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 12px; }
+.academy-fixed-quiz-heading { display: flex; justify-content: space-between; gap: 8px; color: var(--gold); font-size: 7px; font-weight: 900; letter-spacing: .9px; }
+.academy-fixed-quiz-heading b { color: var(--muted2); font-size: 7px; letter-spacing: 0; }
+.academy-fixed-quiz h2 { margin: 8px 0 10px; color: var(--text); font: 700 15px/1.3 'Space Grotesk',sans-serif; }
+.academy-fixed-quiz-options { display: grid; gap: 6px; }
+.academy-fixed-quiz-options button { min-height: 39px; display: grid; grid-template-columns: 24px minmax(0,1fr) 18px; align-items: center; gap: 8px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: var(--text); text-align: left; }
+.academy-fixed-quiz-options button>span { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; color: var(--muted2); font-size: 8px; font-weight: 900; }
+.academy-fixed-quiz-options button>b { font-size: 9px; line-height: 1.3; }
+.academy-fixed-quiz-options button.selected { border-color: #769656; background: #76965613; }
+.academy-fixed-quiz-options button.selected>span { border-color: #769656; color: #769656; }
+.academy-fixed-quiz-options button.correct { border-color: #3d956b; background: #3d956b12; }
+.academy-fixed-quiz-options button.incorrect { border-color: #c65d52; background: #c65d5212; }
+.academy-fixed-quiz-options button.correct>svg { color: #3d956b; }
+.academy-fixed-quiz>.academy-fixed-primary { width: 100%; margin-top: 10px; }
+.academy-fixed-feedback { margin-top: 9px; padding: 9px; border-radius: 8px; font-size: 9px; line-height: 1.45; }
+.academy-fixed-feedback.success { background: #3d956b14; color: #28744f; }
+.academy-fixed-feedback.error { background: #c65d5212; color: var(--text); }
+.academy-fixed-feedback p { margin: 4px 0 0; }
+.academy-fixed-feedback button { margin-top: 7px; border: 0; background: transparent; color: var(--gold); font-size: 8px; font-weight: 800; }
+.academy-fixed-done { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: #3d956b; font-size: 8px; font-weight: 800; }
+.academy-fixed-recap { display: grid; gap: 5px; }
+.academy-fixed-recap>b { color: var(--gold); font-size: 9px; }
+.academy-fixed-recap p { margin: 0; color: var(--muted); font-size: 8px; line-height: 1.4; }
+.academy-fixed-recap button { justify-self: start; display: inline-flex; align-items: center; gap: 5px; border: 0; padding: 4px 0 0; background: transparent; color: var(--gold); font-size: 8px; font-weight: 800; }
+
+/* Chapter-first jump menu: the chapter changes the short lesson list, so it never becomes a long scrolling select. */
+.academy-picker-overlay { position: fixed; z-index: 500; inset: 0; display: grid; place-items: center; padding: 14px; background: rgba(10,17,28,.52); backdrop-filter: blur(3px); }
+.academy-picker-dialog { width: min(100%, 480px); max-height: min(78dvh,620px); display: flex; flex-direction: column; gap: 9px; overflow: hidden; padding: 13px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); box-shadow: 0 18px 54px #0004; }
+.academy-picker-dialog-head { flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.academy-picker-dialog-head>div>span { color: var(--gold); font-size: 7px; font-weight: 900; letter-spacing: 1px; }
+.academy-picker-dialog-head h2 { margin: 3px 0; color: var(--text); font: 700 18px 'Space Grotesk',sans-serif; }
+.academy-picker-dialog-head p { margin: 0; color: var(--muted2); font-size: 8px; }
+.academy-picker-dialog-head>button { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: var(--muted); font-size: 20px; line-height: 1; }
+.academy-picker-chapters { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 5px; }
+.academy-picker-chapters button { min-height: 31px; display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel2); color: var(--muted); }
+.academy-picker-chapters button.active { border-color: #769656; background: #76965615; color: var(--text); }
+.academy-picker-chapters button>span { color: var(--gold); font-size: 7px; font-weight: 900; }
+.academy-picker-chapters button>b { font-size: 8px; }
+.academy-picker-chapters button>small { color: var(--muted2); font-size: 7px; }
+.academy-picker-lessons { flex: 1 1 auto; min-height: 0; display: grid; grid-auto-rows: minmax(37px,auto); align-content: start; gap: 4px; overflow: hidden; }
+.academy-picker-lessons>button { min-width: 0; display: grid; grid-template-columns: 24px minmax(0,1fr) auto 14px; align-items: center; gap: 7px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: var(--text); text-align: left; }
+.academy-picker-lessons>button.current { border-color: #769656; background: #76965612; }
+.academy-picker-lesson-state { display: grid; place-items: center; color: #769656; }
+.academy-picker-lesson-state>span { color: var(--muted2); font: 800 8px 'Space Grotesk',sans-serif; }
+.academy-picker-lessons>button>b { min-width: 0; font-size: 9px; line-height: 1.25; }
+.academy-picker-lessons>button>small { color: var(--muted2); font-size: 7px; white-space: nowrap; }
+.academy-picker-lessons>button>svg:last-child { color: var(--muted2); }
+
+@media (max-width: 680px) {
+ .main-area:has(.academy-fixed-root) > .page-content.academy-fixed-root { padding: 6px 9px 7px !important; }
+ .academy-fixed-lesson { gap: 5px; }
+ .academy-fixed-header { grid-template-columns: 29px minmax(0,1fr) auto; gap: 6px; }
+ .academy-fixed-back { width: 28px; height: 29px; }
+ .academy-fixed-heading h1 { font-size: clamp(17px,4.8vw,22px); }
+ .academy-fixed-heading p { font-size: 8px; line-height: 1.28; }
+ .academy-fixed-coursebar { padding: 6px 8px 5px; gap: 4px; }
+ .academy-fixed-picker-trigger { min-height: 27px; font-size: 8px; }
+ .academy-fixed-count b { font-size: 14px; }
+ .academy-fixed-stepper { min-height: 31px; gap: 4px; }
+ .academy-fixed-step { font-size: 8px; }
+ .academy-fixed-stage { gap: 5px; }
+ .academy-fixed-concept { padding: 6px 8px 5px; }
+ .academy-fixed-concept>p { font-size: 9px; line-height: 1.34; }
+ .academy-practice-compact { padding: 4px 5px !important; gap: 3px; }
+ .academy-practice-compact .academy-board { width: min(100%, 37dvh, calc(100vw - 40px)); }
+ .academy-practice-compact .academy-piece { font-size: clamp(20px,7.4vw,38px); }
+ .academy-practice-compact .academy-demo-controls button { min-height: 25px; font-size: 7px; }
+ .academy-fixed-example,.academy-fixed-practice-tip { padding: 5px 7px; font-size: 7px; }
+ .academy-fixed-footer button { min-height: 32px; font-size: 8px; }
+ .academy-picker-dialog { padding: 11px; gap: 8px; }
+ .academy-picker-chapters button { min-height: 29px; }
+ .academy-picker-lessons>button { min-height: 36px; grid-template-columns: 21px minmax(0,1fr) auto 12px; gap: 5px; }
+ .academy-picker-lessons>button>b { font-size: 8px; }
+}
+@media (max-height: 720px) {
+ .academy-fixed-lesson { gap: 4px; }
+ .academy-fixed-header p { -webkit-line-clamp: 1; }
+ .academy-fixed-coursebar { padding-top: 5px; padding-bottom: 4px; }
+ .academy-fixed-stepper { min-height: 29px; }
+ .academy-fixed-concept { padding-top: 5px; padding-bottom: 4px; }
+ .academy-fixed-concept>p { margin: 3px 0; }
+ .academy-practice-compact .academy-board { width: min(100%, 34dvh, 390px); }
+ .academy-practice-compact .academy-board-message { min-height: 24px; max-height: 31px; }
+ .academy-practice-compact .academy-demo-controls button { min-height: 23px; }
+ .academy-fixed-example { display: none; }
+ .academy-fixed-footer button { min-height: 30px; }
+}
+@media (max-height: 620px) {
+ .academy-fixed-heading p { display: none; }
+ .academy-fixed-duration { display: none; }
+ .academy-fixed-coursebar { gap: 3px; }
+ .academy-practice-compact .academy-board { width: min(100%, 30dvh, 300px); }
+ .academy-fixed-practice-tip { display: none; }
+}
+
+.academy-fixed-tool-switch{flex:0 0 auto;display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.academy-fixed-tool-switch button{flex:1;min-height:27px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font-size:8px;font-weight:800}
+.academy-fixed-tool-switch button.active{border-color:#76965666;background:#76965614;color:var(--text)}
+.academy-fixed-material-tool{flex:1 1 auto;min-height:0;overflow:hidden}
+.academy-fixed-material-tool .academy-tool-card{height:100%;padding:10px;overflow:hidden}
+.academy-fixed-material-tool .academy-tool-card h3{margin:4px 0;font-size:13px}
+.academy-fixed-material-tool .academy-tool-card>p{font-size:8px;line-height:1.4}
+.academy-fixed-material-tool .academy-select-grid{gap:6px;margin-top:7px}
+.academy-fixed-material-tool .academy-select-grid label{font-size:7px}
+.academy-fixed-material-tool .academy-select-grid select{min-height:30px;padding:5px;font-size:8px}
+.academy-fixed-material-tool .academy-calculation{gap:5px;margin-top:7px}
+.academy-fixed-material-tool .academy-calculation>div{padding:7px}
+.academy-fixed-material-tool .academy-calculation small{font-size:6px}
+.academy-fixed-material-tool .academy-calculation b{font-size:16px}
+.academy-fixed-material-tool .academy-fineprint{font-size:7px!important}
+
+
+/* V13 consolidated final layout corrections — scoped to Academy only. */
+/* The learning stage owns its controls; avoid repeating a second board title/status. */
+.academy-fixed-stage .academy-practice-compact .academy-practice-head {
+  display: none !important;
+}
+.academy-fixed-stage .academy-practice-compact .academy-board-modebar {
+  display: none !important;
+}
+.academy-fixed-stage-practice .academy-practice-compact {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 7px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+.academy-fixed-stage-practice .academy-practice-compact .academy-board-stage {
+  flex: 0 1 auto !important;
+  width: min(100%,  min(84vw, 54dvh, 440px)) !important;
+  max-width: min(84vw, 54dvh, 440px) !important;
+  height: auto !important;
+  aspect-ratio: 1 / 1 !important;
+  min-height: 0 !important;
+  padding: 5px !important;
+  margin: 0 auto !important;
+  display: flex !important;
+  align-items: stretch !important;
+  justify-content: stretch !important;
+  overflow: hidden !important;
+}
+.academy-fixed-stage-practice .academy-practice-compact .academy-board-wrap,
+.academy-fixed-stage-practice .academy-practice-compact .academy-board {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  aspect-ratio: 1 / 1 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+}
+.academy-fixed-stage-practice .academy-practice-compact .academy-board {
+  display: grid !important;
+  grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
+  grid-template-rows: repeat(8, minmax(0, 1fr)) !important;
+  overflow: hidden !important;
+  border: 3px solid #27344a !important;
+}
+.academy-fixed-stage-practice .academy-practice-compact .academy-square {
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  display: grid !important;
+  place-items: center !important;
+}
+.academy-fixed-stage-practice .academy-practice-compact .academy-square.light { background: #eeeed2 !important; }
+.academy-fixed-stage-practice .academy-practice-compact .academy-square.dark { background: #769656 !important; }
+.academy-fixed-stage-practice .academy-practice-compact .academy-piece {
+  display: block !important;
+  max-width: 92% !important;
+  max-height: 92% !important;
+  font-size: clamp(22px, 7.4vw, 39px) !important;
+  line-height: 1 !important;
+}
+.academy-fixed-stage-practice .academy-practice-compact .academy-board-caption {
+  flex: 0 0 auto !important;
+  width: min(100%, 440px) !important;
+  margin: 0 auto !important;
+  min-height: 18px !important;
+}
+.academy-fixed-stage-practice .academy-practice-compact .academy-board-message {
+  flex: 0 0 auto !important;
+  width: min(100%, 440px) !important;
+  min-height: 30px !important;
+  max-height: 42px !important;
+  margin: 0 auto !important;
+  padding: 5px 8px !important;
+  overflow: hidden !important;
+  font-size: 9px !important;
+  line-height: 1.3 !important;
+}
+.academy-fixed-stage-practice .academy-practice-compact .academy-demo-controls {
+  flex: 0 0 auto !important;
+  width: min(100%, 440px) !important;
+  margin: 0 auto !important;
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 8px !important;
+}
+.academy-fixed-stage-practice .academy-practice-compact .academy-demo-controls button {
+  min-width: 0 !important;
+  min-height: 36px !important;
+  padding: 6px 9px !important;
+  font-size: 10px !important;
+  white-space: nowrap !important;
+}
+.academy-reference-home {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-height: 30px !important;
+  margin: 0 0 8px !important;
+  padding: 0 8px !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 8px !important;
+  background: var(--panel) !important;
+  color: var(--muted) !important;
+  font-size: 9px !important;
+  font-weight: 700 !important;
+}
+@media (max-height: 700px) {
+  .academy-fixed-stage-practice .academy-practice-compact .academy-board-stage {
+    max-width: min(78vw, 47dvh, 390px) !important;
+  }
+}
+
+/* =====================================================================
+   PATCH V14 — P0 PRACTICE CHESSBOARD OVERFLOW FIX, COMPACT LESSON SCREEN,
+   CHAPTER 6 CHESS DICTIONARY CARDS & COMPACT HOME 2x2 MODE CARDS
+   (AdMob banner & reserved advertisement space untouched)
+   ===================================================================== */
+
+/* 1. P0 FIX: Practice Window Chessboard Responsive Sizing & Controls */
+.academy-fixed-lesson {
+  gap: 5px !important;
+}
+
+.academy-fixed-header {
+  gap: 7px !important;
+  align-items: center !important;
+}
+
+.academy-fixed-heading h1 {
+  margin: 2px 0 !important;
+  font-size: clamp(17px, 4.5vw, 22px) !important;
+  line-height: 1.12 !important;
+}
+
+.academy-fixed-heading p {
+  font-size: 9px !important;
+  line-height: 1.3 !important;
+  -webkit-line-clamp: 2 !important;
+}
+
+.academy-fixed-coursebar {
+  padding: 6px 9px 5px !important;
+  gap: 4px !important;
+}
+
+.academy-fixed-stepper {
+  min-height: 32px !important;
+  gap: 5px !important;
+}
+
+.academy-fixed-step {
+  min-height: 32px !important;
+  font-size: 9.5px !important;
+}
+
+.academy-fixed-stage {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+  gap: 5px !important;
+  overflow: hidden !important;
+}
+
+.academy-fixed-concept {
+  flex: 0 0 auto !important;
+  padding: 6px 9px 5px !important;
+}
+
+.academy-fixed-concept > p {
+  margin: 4px 0 3px !important;
+  font-size: 10px !important;
+  line-height: 1.35 !important;
+}
+
+.academy-fixed-example {
+  flex: 0 0 auto !important;
+  padding: 5px 8px !important;
+  font-size: 8.5px !important;
+  line-height: 1.3 !important;
+}
+
+.academy-fixed-stage .academy-practice-compact,
+.academy-fixed-stage-practice .academy-practice-compact,
+.academy-fixed-stage-learn .academy-practice-compact {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  padding: 4px 6px !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 10px !important;
+  background: var(--panel) !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+
+/* Learn tab has Key Idea + Example cards above/below the board; Practise tab has more vertical room */
+.academy-fixed-stage-learn {
+  --ck-academy-board-cap: min(calc(100vw - 44px), 29dvh, 250px);
+}
+
+.academy-fixed-stage-practice {
+  --ck-academy-board-cap: min(calc(100vw - 40px), 44dvh, 340px);
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-board-stage,
+.academy-fixed-stage-practice .academy-practice-compact .academy-board-stage {
+  flex: 0 1 auto !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  max-height: 100% !important;
+  aspect-ratio: auto !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  padding: 3px !important;
+  margin: 0 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 3px !important;
+  background: transparent !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-board-wrap,
+.academy-fixed-stage-practice .academy-practice-compact .academy-board-wrap {
+  flex: 0 0 auto !important;
+  width: var(--ck-academy-board-cap) !important;
+  height: var(--ck-academy-board-cap) !important;
+  max-width: 100% !important;
+  aspect-ratio: 1 / 1 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 auto !important;
+  padding: 0 !important;
+  display: grid !important;
+  place-items: center !important;
+  overflow: hidden !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-board,
+.academy-fixed-stage-practice .academy-practice-compact .academy-board {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  aspect-ratio: 1 / 1 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: grid !important;
+  grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
+  grid-template-rows: repeat(8, minmax(0, 1fr)) !important;
+  gap: 0 !important;
+  border: 2.5px solid #27344a !important;
+  border-radius: 5px !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-square,
+.academy-fixed-stage-practice .academy-practice-compact .academy-square {
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  display: grid !important;
+  place-items: center !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-square.light {
+  background: #eeeed2 !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-square.dark {
+  background: #769656 !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-piece,
+.academy-fixed-stage-practice .academy-practice-compact .academy-piece {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 94% !important;
+  max-height: 94% !important;
+  font-size: clamp(16px, 5.4vw, 31px) !important;
+  line-height: 1 !important;
+  transform: none !important;
+}
+
+.academy-fixed-stage-practice .academy-practice-compact .academy-piece {
+  font-size: clamp(20px, 6.8vw, 36px) !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-board-caption,
+.academy-fixed-stage-practice .academy-practice-compact .academy-board-caption {
+  flex: 0 0 auto !important;
+  width: var(--ck-academy-board-cap) !important;
+  max-width: 100% !important;
+  margin: 2px auto 0 !important;
+  min-height: 15px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  font-size: 7.5px !important;
+}
+
+/* Practice Controls strictly outside and below the chessboard */
+.academy-fixed-stage .academy-practice-compact .academy-board-message,
+.academy-fixed-stage-practice .academy-practice-compact .academy-board-message {
+  position: static !important;
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  max-width: 440px !important;
+  min-height: 28px !important;
+  max-height: 40px !important;
+  margin: 0 auto !important;
+  padding: 4px 8px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  font-size: 8.5px !important;
+  line-height: 1.28 !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-demo-controls,
+.academy-fixed-stage-practice .academy-practice-compact .academy-demo-controls {
+  position: static !important;
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  max-width: 440px !important;
+  margin: 0 auto !important;
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 5px !important;
+  box-sizing: border-box !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-demo-controls:has(> button:nth-child(2):last-child),
+.academy-fixed-stage-practice .academy-practice-compact .academy-demo-controls:has(> button:nth-child(2):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-demo-controls .academy-quiet-button:nth-child(3),
+.academy-fixed-stage-practice .academy-practice-compact .academy-demo-controls .academy-quiet-button:nth-child(3) {
+  display: inline-flex !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-demo-controls button,
+.academy-fixed-stage-practice .academy-practice-compact .academy-demo-controls button {
+  min-width: 0 !important;
+  min-height: 30px !important;
+  padding: 4px 6px !important;
+  font-size: 8.5px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.academy-fixed-footer {
+  flex: 0 0 auto !important;
+  gap: 7px !important;
+  padding-top: 2px !important;
+}
+
+.academy-fixed-footer button {
+  min-height: 36px !important;
+  font-size: 9.5px !important;
+}
+
+/* 2. Chapter 6: Chess Dictionary Educational Cards (No Search Bar) */
+.academy-dict-lesson {
+  gap: 6px !important;
+}
+
+.academy-dict-subtabs {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.academy-dict-subtabs button {
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 8.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.academy-dict-subtabs button.active {
+  border-color: #769656;
+  background: #76965618;
+  color: var(--text);
+}
+
+.academy-dict-subtabs button svg {
+  flex: 0 0 auto;
+  color: var(--gold);
+}
+
+.academy-dict-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 2px 2px 6px;
+}
+
+.academy-dict-card {
+  flex: 0 0 auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel);
+  display: grid;
+  gap: 5px;
+}
+
+.academy-dict-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.academy-dict-index {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #7696561c;
+  color: #769656;
+  font: 800 8.5px 'Space Grotesk', sans-serif;
+}
+
+.academy-dict-card-head h3 {
+  margin: 0;
+  color: var(--text);
+  font: 700 13px/1.2 'Space Grotesk', sans-serif;
+}
+
+.academy-dict-card > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.48;
+}
+
+.academy-dict-example {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  font-size: 9px;
+  line-height: 1.38;
+  color: var(--text);
+}
+
+.academy-dict-example b {
+  flex: 0 0 auto;
+  color: var(--gold);
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* 3. Home Screen: Compact 2x2 Game-Mode Cards */
+.ck-arena-home .ck-home-grid {
+  flex: 0 0 auto !important;
+  min-height: 0 !important;
+  height: auto !important;
+  width: 100% !important;
+  max-width: 440px !important;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  grid-template-rows: auto auto !important;
+  gap: 8px !important;
+  margin: 0 auto !important;
+}
+
+.ck-arena-home .ck-mode-btn {
+  min-width: 0 !important;
+  min-height: 52px !important;
+  height: auto !important;
+  padding: 8px 10px !important;
+  gap: 9px !important;
+  border-radius: 13px !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+}
+
+.ck-arena-home .ck-m-icon {
+  width: 32px !important;
+  height: 32px !important;
+  flex: 0 0 32px !important;
+  border-radius: 9px !important;
+}
+
+.ck-arena-home .ck-m-icon svg {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+.ck-arena-home .ck-m-copy {
+  display: grid !important;
+  gap: 2px !important;
+  min-width: 0 !important;
+}
+
+.ck-arena-home .ck-m-copy b {
+  font-size: 12.5px !important;
+  font-weight: 800 !important;
+  line-height: 1.15 !important;
+}
+
+.ck-arena-home .ck-m-copy small {
+  font-size: 9.5px !important;
+  line-height: 1.2 !important;
+}
+
+@media (max-width: 380px) {
+  .academy-fixed-stage-learn {
+    --ck-academy-board-cap: min(calc(100vw - 36px), 26dvh, 216px);
+  }
+  .academy-fixed-stage-practice {
+    --ck-academy-board-cap: min(calc(100vw - 32px), 41dvh, 290px);
+  }
+  .ck-arena-home .ck-mode-btn {
+    min-height: 48px !important;
+    padding: 7px 8px !important;
+    gap: 7px !important;
+  }
+  .ck-arena-home .ck-m-icon {
+    width: 28px !important;
+    height: 28px !important;
+    flex-basis: 28px !important;
+  }
+  .ck-arena-home .ck-m-copy b {
+    font-size: 11.5px !important;
+  }
+  .ck-arena-home .ck-m-copy small {
+    font-size: 8.5px !important;
+  }
+}
+
+@media (max-height: 740px) {
+  .academy-fixed-stage-learn {
+    --ck-academy-board-cap: min(calc(100vw - 44px), 25dvh, 210px);
+  }
+  .academy-fixed-stage-practice {
+    --ck-academy-board-cap: min(calc(100vw - 40px), 39dvh, 295px);
+  }
+}
+
+/* =====================================================================
+   PATCH V15 — FULL 8x8 BOARD FIT (ZERO CLIPPING) + VISUAL DICTIONARY BOARD
+   ===================================================================== */
+
+.academy-fixed-lesson {
+  gap: 5px !important;
+  justify-content: space-between !important;
+}
+
+.academy-fixed-header {
+  min-height: 32px !important;
+  gap: 8px !important;
+  align-items: center !important;
+}
+
+.academy-fixed-heading h1 {
+  margin: 1px 0 0 !important;
+  font-size: clamp(16px, 4.3vw, 20px) !important;
+  line-height: 1.15 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  display: block !important;
+}
+
+.academy-fixed-coursebar {
+  padding: 5px 9px !important;
+  gap: 4px !important;
+}
+
+.academy-fixed-stepper {
+  min-height: 30px !important;
+  gap: 5px !important;
+}
+
+.academy-fixed-step {
+  min-height: 30px !important;
+  font-size: 9.5px !important;
+}
+
+.academy-fixed-stage {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+  gap: 5px !important;
+  overflow: hidden !important;
+}
+
+.academy-fixed-concept {
+  flex: 0 0 auto !important;
+  padding: 6px 9px !important;
+}
+
+.academy-fixed-concept > p {
+  margin: 3px 0 !important;
+  font-size: 10px !important;
+  line-height: 1.32 !important;
+}
+
+/* Guarantee all 64 squares fit inside the remaining vertical space without vertical clipping */
+.academy-fixed-stage-learn {
+  --ck-board-size: min(calc(100vw - 44px), calc(100dvh - 435px), 270px);
+}
+
+.academy-fixed-stage-practice {
+  --ck-board-size: min(calc(100vw - 40px), calc(100dvh - 355px), 330px);
+}
+
+.academy-fixed-stage .academy-practice-compact,
+.academy-fixed-stage-learn .academy-practice-compact,
+.academy-fixed-stage-practice .academy-practice-compact {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 4px !important;
+  padding: 5px 6px !important;
+  overflow: hidden !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-board-stage,
+.academy-fixed-stage-practice .academy-practice-compact .academy-board-stage {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  height: auto !important;
+  max-height: 100% !important;
+  aspect-ratio: auto !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 2px !important;
+  overflow: hidden !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-board-wrap,
+.academy-fixed-stage-practice .academy-practice-compact .academy-board-wrap {
+  flex: 0 1 auto !important;
+  width: var(--ck-board-size) !important;
+  height: var(--ck-board-size) !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  aspect-ratio: 1 / 1 !important;
+  margin: 0 auto !important;
+  display: grid !important;
+  place-items: center !important;
+  overflow: hidden !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-board,
+.academy-fixed-stage-practice .academy-practice-compact .academy-board {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  aspect-ratio: 1 / 1 !important;
+  display: grid !important;
+  grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
+  grid-template-rows: repeat(8, minmax(0, 1fr)) !important;
+  border: 2px solid #27344a !important;
+  border-radius: 4px !important;
+  overflow: hidden !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-piece,
+.academy-fixed-stage-practice .academy-practice-compact .academy-piece {
+  font-size: clamp(15px, 5vw, 27px) !important;
+  line-height: 1 !important;
+}
+
+.academy-fixed-stage-practice .academy-practice-compact .academy-piece {
+  font-size: clamp(18px, 6.2vw, 33px) !important;
+}
+
+.academy-fixed-stage .academy-practice-compact .academy-board-caption,
+.academy-fixed-stage-practice .academy-practice-compact .academy-board-caption {
+  width: var(--ck-board-size) !important;
+  margin: 1px auto 0 !important;
+  min-height: 14px !important;
+}
+
+/* Chapter 6 Visual Chessboard Stage (Fixed, Non-Scrollable) */
+.academy-dict-stage {
+  --ck-dict-board-size: min(calc(100vw - 48px), calc(100dvh - 410px), 275px);
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.academy-dict-term-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.academy-dict-term-bar h2 {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  font: 700 14px/1.2 'Space Grotesk', sans-serif;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.academy-dict-term-select {
+  flex: 0 0 auto;
+  max-width: 120px;
+  min-height: 27px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.academy-dict-board-box {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.academy-dict-board-box .academy-board-wrap {
+  width: var(--ck-dict-board-size);
+  height: var(--ck-dict-board-size);
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 1 / 1;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.academy-dict-board-box .academy-board {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  border: 2px solid #27344a;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.academy-dict-board-box .academy-square {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+.academy-dict-board-box .academy-square.light {
+  background: #eeeed2;
+}
+
+.academy-dict-board-box .academy-square.dark {
+  background: #769656;
+}
+
+.academy-dict-board-box .academy-piece {
+  font-size: clamp(16px, 5.2vw, 28px);
+  line-height: 1;
+}
+
+.academy-dict-demo-bar {
+  flex: 0 0 auto;
+}
+
+.academy-dict-demo-bar button {
+  min-height: 26px;
+  padding: 3px 10px;
+  font-size: 8.5px;
+}
+
+.academy-dict-definition-box {
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+}
+
+.academy-dict-definition-box p {
+  margin: 0;
+  color: var(--text);
+  font-size: 9.5px;
+  line-height: 1.35;
+}
+
+.academy-dict-term-nav {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.academy-dict-term-nav button {
+  min-height: 28px;
+  padding: 4px 9px;
+  font-size: 8.5px;
+}
+
+.academy-dict-term-nav span {
+  color: var(--muted2);
+  font-size: 8.5px;
+  font-weight: 800;
+}
+
+@media (max-height: 760px) {
+  .academy-fixed-stage-learn {
+    --ck-board-size: min(calc(100vw - 44px), calc(100dvh - 415px), 230px);
+  }
+  .academy-fixed-stage-practice {
+    --ck-board-size: min(calc(100vw - 40px), calc(100dvh - 340px), 290px);
+  }
+  .academy-dict-stage {
+    --ck-dict-board-size: min(calc(100vw - 48px), calc(100dvh - 395px), 235px);
+  }
+}
+
+/* =====================================================================
+   PATCH V16 — 20-CHAPTER PICKER SCROLL SUPPORT (MAIN SCREENS REMAIN FIXED)
+   ===================================================================== */
+.academy-chapter-menu-list,
+.academy-picker-chapters,
+.academy-picker-lessons {
+  overflow-y: auto !important;
+  overscroll-behavior: contain !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+
+.academy-chapter-menu-list {
+  max-height: 56dvh !important;
+  padding-right: 2px !important;
+}
+
+.academy-picker-chapters {
+  max-height: 24dvh !important;
+  padding-right: 2px !important;
+}
+
+.academy-picker-lessons {
+  max-height: 36dvh !important;
+  padding-right: 2px !important;
+}
