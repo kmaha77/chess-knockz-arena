@@ -7678,3 +7678,71 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
   }
 }
 /* === END TOPBAR HEADER FADE & FIXED COMPACT SETTINGS === */
+/* === SCROLLABLE OPEN SOURCE LICENSES & FIX DELETE ACCOUNT MERGE === */
+/* 1. Allow full page/section scrolling for Settings + scrollable Open Source Licenses box */
+.page-content:has(.settings-list) {
+  max-height: none !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  padding-bottom: 96px !important;
+}
+
+.settings-list {
+  overflow: visible !important;
+}
+
+.settings-row {
+  overflow: visible !important;
+  height: auto !important;
+  align-items: center !important;
+}
+
+.settings-row > div {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+
+.settings-row > div b {
+  display: block !important;
+  white-space: normal !important;
+  word-break: break-word !important;
+  overflow: visible !important;
+}
+
+.settings-row > div small {
+  display: block !important;
+  white-space: normal !important;
+  word-break: break-word !important;
+  overflow: visible !important;
+  -webkit-line-clamp: unset !important;
+  margin-top: 3px !important;
+}
+
+/* Make Open-Source Licenses & Third-Party Notices container scrollable so full text can be read */
+[class*="license"],
+[id*="license"],
+.settings-licenses,
+.licenses-card,
+.licenses-box {
+  max-height: 210px !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  padding-right: 8px !important;
+}
+
+/* 2. Prevent "Delete Account" heading from colliding or merging with "Permanently remove..." subtext */
+.settings-row:has([class*="danger"]),
+.settings-row.danger,
+.settings-row.delete-account {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+}
+
+.settings-row > div b:has(+ small),
+.settings-row > div > b {
+  margin-bottom: 3px !important;
+}
+/* === END SCROLLABLE OPEN SOURCE LICENSES & FIX DELETE ACCOUNT MERGE === */
