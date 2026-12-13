@@ -7834,3 +7834,33 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
   white-space: nowrap !important;
 }
 /* === END KEEP MIDNIGHT & PORCELAIN BUTTONS UNCOLLAPSED === */
+/* === FINAL CLEAN FIXED SETTINGS & UNCOLLAPSED THEME BUTTONS === */
+.page-content:has(.settings-list) {
+  max-height: calc(100dvh - 128px) !important;
+  overflow: hidden !important;
+  padding-bottom: 12px !important;
+}
+
+.settings-list {
+  display: grid !important;
+  gap: 5px !important;
+  overflow: hidden !important;
+}
+
+.settings-row {
+  padding: 6px 10px !important;
+  min-height: 0 !important;
+  gap: 8px !important;
+  border-radius: 10px !important;
+}
+
+.settings-row button,
+.theme-toggle button,
+.theme-switcher button,
+.theme-pills button,
+.segmented-control button {
+  min-width: 74px !important;
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+}
+/* === END FINAL CLEAN FIXED SETTINGS & UNCOLLAPSED THEME BUTTONS === */
