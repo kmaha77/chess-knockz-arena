@@ -1,35 +1,45 @@
-Chess Knockz – Duel Arena 0.6.0
-Rankings Continuous Scroll + Server Puzzle Stats Patch
+CHESS KNOCKZ – BACKGROUND MUSIC PATCH
+=====================================
 
-Files in this patch (replace these exact project files):
-- index.js        -> project root/index.js
-- App.jsx         -> project/src/App.jsx
-- style.css       -> project/src/style.css
+Contents
+--------
+Apply-ChessKnockz-Music-Patch.ps1
+assets/chess-knockz-bg.mp3
 
-What changes:
-1. Replaces 5-player pagination with one continuous, vertically scrollable rankings list.
-2. Keeps the ranking page header, scope selector, country selector, self-rank strip, and bottom app banner outside the scrolling list.
-3. Adds Player, ELO, Wins, and Puzzles columns.
-4. Preserves worldwide Top 50 and full country leaderboard behaviour.
-5. Adds an authenticated /api/leaderboard/me endpoint that returns the signed-in account's actual rank in the selected scope, even when outside the worldwide Top 50.
-6. Adds POST /api/puzzles/complete. The server stores unique puzzle IDs on the authenticated registered account and returns the server count.
-7. Adds puzzlesSolved to public player/leaderboard data.
-8. Keeps the existing ELO sorting/tie-break rule and existing storage model (PostgreSQL JSONB or persistent JSON file).
+What this patch changes
+-----------------------
+- Adds one persistent background music player to the main App component.
+- Uses the supplied MP3 at /audio/chess-knockz-bg.mp3.
+- Enables infinite looping.
+- Adds Background Music ON/OFF and a 0–100 volume slider in Settings.
+- Defaults to Music ON at 18% volume.
+- Stores preferences through the existing Chess Knockz profile persistence.
+- Starts playback after the first user interaction, because mobile browsers/WebViews
+  generally block audio autoplay before user interaction.
+- Pauses when the app/document is backgrounded and resumes if it was playing.
+- Does not modify existing chess move/capture sound effect logic.
 
-Important limitations:
-- Puzzle IDs are deduplicated server-side, but this endpoint does not independently validate that the client genuinely solved the puzzle. It prevents repeat submissions of the same ID; it is not a cheat-proof puzzle verifier.
-- Existing local-only puzzle totals are not imported into the server count because client-side totals are not independently verifiable. The server count starts accumulating as puzzles are solved after this patch.
-- Guests do not contribute to the registered-account leaderboard puzzle total.
-- No AdMob IDs, banner implementation, login flow, rating calculations, or title progression are changed.
-
-Apply safely:
-1. Stop the backend and close the app/dev server.
-2. Make a backup copy of the current root index.js, src/App.jsx, and src/style.css.
-3. Extract this ZIP into a temporary folder.
-4. Copy the three files into the matching project locations, replacing the originals.
-5. Run:
-   node --check .\index.js
+How to apply
+------------
+1. Extract the contents of this ZIP directly into the project root:
+   D:\Chess_Knockz_Duel_Arena_0.6.0_REPAIRED_SOURCE_v2
+   Allow the assets folder to be added. Do not extract over unrelated files.
+2. Open PowerShell in that project root.
+3. Run:
+   Set-ExecutionPolicy -Scope Process Bypass
+   .\Apply-ChessKnockz-Music-Patch.ps1
+4. If the patch reports success, run:
    npm run build
-6. If the build succeeds, deploy/restart the backend and rebuild/sync the Android app using your normal project workflow.
+5. If the build succeeds, sync Android:
+   npm run android:sync
 
-Do not replace your database or delete the existing .data folder. This patch uses the existing store and adds a backwards-compatible player field.
+Backups
+-------
+The script creates timestamped backups under:
+.backups\music_patch_YYYYMMDD_HHMMSS
+
+Safety
+------
+The script checks that every expected source section appears exactly once.
+If the source differs from the inspected version, it stops rather than guessing.
+It writes App.jsx and style.css only after all source checks pass.

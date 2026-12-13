@@ -1,8 +1,9 @@
 import LearnAcademy from './LearnAcademy.jsx';
 import BoardThemesModule from './BoardThemesModule.jsx';
 import { ChessPiece2D } from './ChessPieces2D';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'; import OpenSourceLicensesModal from './OpenSourceLicensesModal.jsx'; import { CountryFlag, normalizeCountryLabel } from './countryFlags.jsx'; import { Chess } from 'chess.js'; import { io } from 'socket.io-client'; import { AuthModals } from './AuthModals';
-import { auth, saveUserProfileToCloud, loadUserProfileFromCloud, signOutFirebaseUser } from './firebaseClient'; import { initAdMob, showBanner, moveBannerToTop, restoreBannerToBottom, showInterstitial, hasAdPrivacyOptions, openAdPrivacyOptions } from './admob.js'; import {   ArrowLeft, ArrowRight, Bot, Brain, Check, CheckCircle2, Flame, House, UserRound,   ChevronDown, ChevronRight, CircleHelp, Clock3, Copy, Crown, Download,   Flag, Gem, Handshake, History, Lightbulb, Menu, MessageCircle, Minus, Moon, Plus, RotateCcw, GraduationCap,   Settings, Shield, ShieldCheck, Sparkles, Sun, Swords, Target, Trophy, Undo2, Users, Volume2, VolumeX, Wifi, X, Zap } from 'lucide-react'; import { bestMove, stopEngine } from './stockfish.js'; import { boardThemes, pieceThemes, dailyPuzzle } from './data.js'; import { Capacitor } from '@capacitor/core'; import { showRewardedAd } from './admob.js'; import { INITIAL_ARENA_RATING, getRatingDivision, getRatingTitleProgress, normalizeLegacyGender, RATING_TITLE_STAGES } from '../shared/progression.js'; import { calculateMaterialDifference, materialAdvantageForColor } from '../shared/chess-material.js';  const API = (import.meta.env.VITE_MULTIPLAYER_URL || (import.meta.env.DEV ? 'http://localhost:3001' : '')).replace(/\/+$/, ''); const SESSION_KEY = 'chessknockz.session'; const DEFAULT_PROFILE = {   name: 'Guest Player', rating: INITIAL_ARENA_RATING, peakRating: INITIAL_ARENA_RATING, wins: 0, losses: 0, draws: 0, gems: 0,   puzzlesSolved: 0, completedPuzzles: [], unlockedThemes: ['classic'], theme: 'classic', unlockedPieceThemes: ['classic'], pieceTheme: 'classic',   legacyGender: 'male', darkMode: false, sound: true, showMoveHints: true, streak: 0, lastActive: '', history: [] }; const TIME_CONTROLS = [   { id: '1+0', label: 'Bullet', seconds: 60, increment: 0 },   { id: '3+2', label: 'Blitz', seconds: 180, increment: 2 },   { id: '5+0', label: 'Rapid', seconds: 300, increment: 0 },   { id: '10+0', label: 'Rapid', seconds: 600, increment: 0 },   { id: '15+10', label: 'Classical', seconds: 900, increment: 10 } ];
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom'; import OpenSourceLicensesModal from './OpenSourceLicensesModal.jsx'; import { CountryFlag, normalizeCountryLabel } from './countryFlags.jsx'; import { Chess } from 'chess.js'; import { io } from 'socket.io-client'; import { AuthModals } from './AuthModals';
+import { auth, saveUserProfileToCloud, loadUserProfileFromCloud, signOutFirebaseUser } from './firebaseClient'; import { initAdMob, showBanner, moveBannerToTop, restoreBannerToBottom, showInterstitial, hasAdPrivacyOptions, openAdPrivacyOptions } from './admob.js'; import {   ArrowLeft, ArrowRight, Bot, Brain, Check, CheckCircle2, Flame, House, UserRound,   ChevronDown, ChevronRight, CircleHelp, Clock3, Copy, Crown, Download,   Flag, Gem, Handshake, History, Lightbulb, Menu, MessageCircle, Minus, Moon, Plus, RotateCcw, GraduationCap,   Settings, Shield, ShieldCheck, Sparkles, Sun, Swords, Target, Trophy, Undo2, Users, Volume2, VolumeX, Wifi, X, Zap } from 'lucide-react'; import { bestMove, stopEngine } from './stockfish.js'; import { boardThemes, pieceThemes, dailyPuzzle } from './data.js'; import { Capacitor } from '@capacitor/core'; import { showRewardedAd } from './admob.js'; import { INITIAL_ARENA_RATING, getRatingDivision, getRatingTitleProgress, normalizeLegacyGender, RATING_TITLE_STAGES } from '../shared/progression.js'; import { calculateMaterialDifference, materialAdvantageForColor } from '../shared/chess-material.js';  const API = (import.meta.env.VITE_MULTIPLAYER_URL || (import.meta.env.DEV ? 'http://localhost:3001' : '')).replace(/\/+$/, ''); const SESSION_KEY = 'chessknockz.session'; const DEFAULT_PROFILE = {   name: 'Guest Player', rating: INITIAL_ARENA_RATING, peakRating: INITIAL_ARENA_RATING, wins: 0, losses: 0, draws: 0, gems: 0,   puzzlesSolved: 0, completedPuzzles: [], unlockedThemes: ['classic'], theme: 'classic', unlockedPieceThemes: ['classic'], pieceTheme: 'classic',   legacyGender: 'male', darkMode: false, sound: true, musicEnabled: true, musicVolume: 18, showMoveHints: true, streak: 0, lastActive: '', history: [] }; const TIME_CONTROLS = [   { id: '1+0', label: 'Bullet', seconds: 60, increment: 0 },   { id: '3+2', label: 'Blitz', seconds: 180, increment: 2 },   { id: '5+0', label: 'Rapid', seconds: 300, increment: 0 },   { id: '10+0', label: 'Rapid', seconds: 600, increment: 0 },   { id: '15+10', label: 'Classical', seconds: 900, increment: 10 } ];
 
 // Short-lived in-memory cache avoids re-downloading standings on repeated tab visits.
 const leaderboardResponseCache = new Map();
@@ -180,21 +181,7 @@ function rememberFreePuzzleHint(puzzle) {
 }
 
 function App() {
-  const [ckLicensePopupOpen, setCkLicensePopupOpen] = React.useState(false);
-  React.useEffect(() => {
-    const handleLicenseClick = (e) => {
-      const target = e.target.closest("button, a, [role='button'], .settings-row, .license-trigger, [class*='license']");
-      if (!target) return;
-      const txt = (target.innerText || target.textContent || "").toLowerCase();
-      if (txt.includes("open source licenses") || txt.includes("view licenses") || txt.includes("open-source licenses")) {
-        e.preventDefault();
-        e.stopPropagation();
-        setCkLicensePopupOpen(true);
-      }
-    };
-    document.addEventListener("click", handleLicenseClick, true);
-    return () => document.removeEventListener("click", handleLicenseClick, true);
-  }, []);   const [profile, setProfile] = useState(readProfile);   const [sessionReady, setSessionReady] = useState(false);   const [sessionStatus, setSessionStatus] = useState('connecting');   const [multiplayerError, setMultiplayerError] = useState('');   const [serverPlayer, setServerPlayer] = useState(null);   const [serverMatches, setServerMatches] = useState([]);   const [serverLeaderboard, setServerLeaderboard] = useState([]);   const [arenaStats, setArenaStats] = useState({ onlinePlayers: 0, queuedPlayers: 0, activeGames: 0 });   const [page, setPage] = useState('home'); const [privacyOptionsAvailable, setPrivacyOptionsAvailable] = useState(false);   const [backConfirmModal, setBackConfirmModal] = useState(null);   const [splash, setSplash] = useState(true);   const [splashTip, setSplashTip] = useState(0);   const [matchmaking, setMatchmaking] = useState(false);   const [toast, setToast] = useState('');   const [mobileMenu, setMobileMenu] = useState(false); const [accountMenuOpen, setAccountMenuOpen] = useState(false); const accountMenuRef = useRef(null);   const [game, setGame] = useState(() => createRecordedGame());   const [gameMode, setGameMode] = useState('ai');   const [skill, setSkill] = useState(8);   const [aiUndoEnabled, setAiUndoEnabled] = useState(false);   const [timeControl, setTimeControl] = useState('5+0');   const [clocks, setClocks] = useState({ white: 300, black: 300 });   const [clockStarted, setClockStarted] = useState(false);   const [thinking, setThinking] = useState(false);   const [engineStatus, setEngineStatus] = useState('Ready');   const [engineError, setEngineError] = useState('');   const [selected, setSelected] = useState(null);   const [pendingPromotion, setPendingPromotion] = useState(null);   const [orientation, setOrientation] = useState('white');   const [winner, setWinner] = useState('');   const [gameMessage, setGameMessage] = useState('');   const [outcomePopup, setOutcomePopup] = useState(null);   const [confettiBurst, setConfettiBurst] = useState(null);   const [onlineConnected, setOnlineConnected] = useState(false);   const [roomCode, setRoomCode] = useState('');   const [roomInput, setRoomInput] = useState('');   const [opponentName, setOpponentName] = useState('Waiting for player'); const [opponentCountry, setOpponentCountry] = useState('');   const [onlineMatchType, setOnlineMatchType] = useState('private');   const [chat, setChat] = useState([]);   const [chatText, setChatText] = useState('');   const [myColor, setMyColor] = useState('w');   const [puzzleBank, setPuzzleBank] = useState([]);   const [puzzleLoadError, setPuzzleLoadError] = useState('');   const [puzzleIndex, setPuzzleIndex] = useState(0);   const [puzzleGame, setPuzzleGame] = useState(() => new Chess(dailyPuzzle.fen));   const [puzzleSelected, setPuzzleSelected] = useState(null);   const [puzzleFeedback, setPuzzleFeedback] = useState('');   const [puzzleSolved, setPuzzleSolved] = useState(false); const [puzzleWrongAttempts, setPuzzleWrongAttempts] = useState(0); const [puzzleFailed, setPuzzleFailed] = useState(false);   const [puzzleSolutionIndex, setPuzzleSolutionIndex] = useState(0);   const [puzzleFilter, setPuzzleFilter] = useState('All');   const [puzzleTheme, setPuzzleTheme] = useState('All');   const [puzzleHintMove, setPuzzleHintMove] = useState(null); const [puzzleHintBusy, setPuzzleHintBusy] = useState(false); const [puzzleFreeHintUsed, setPuzzleFreeHintUsed] = useState(false); const puzzleHintBusyRef = useRef(false);   const [puzzleAttempts, setPuzzleAttempts] = useState(0);
+   const [profile, setProfile] = useState(readProfile);   const [sessionReady, setSessionReady] = useState(false);   const [sessionStatus, setSessionStatus] = useState('connecting');   const [multiplayerError, setMultiplayerError] = useState('');   const [serverPlayer, setServerPlayer] = useState(null);   const [serverMatches, setServerMatches] = useState([]);   const [serverLeaderboard, setServerLeaderboard] = useState([]);   const [arenaStats, setArenaStats] = useState({ onlinePlayers: 0, queuedPlayers: 0, activeGames: 0 });   const [page, setPage] = useState('home'); const [privacyOptionsAvailable, setPrivacyOptionsAvailable] = useState(false);   const [backConfirmModal, setBackConfirmModal] = useState(null);   const [splash, setSplash] = useState(true);   const [splashTip, setSplashTip] = useState(0);   const [matchmaking, setMatchmaking] = useState(false);   const [toast, setToast] = useState('');   const [mobileMenu, setMobileMenu] = useState(false); const [accountMenuOpen, setAccountMenuOpen] = useState(false); const accountMenuRef = useRef(null);   const [game, setGame] = useState(() => createRecordedGame());   const [gameMode, setGameMode] = useState('ai');   const [skill, setSkill] = useState(8);   const [aiUndoEnabled, setAiUndoEnabled] = useState(false);   const [timeControl, setTimeControl] = useState('5+0');   const [clocks, setClocks] = useState({ white: 300, black: 300 });   const [clockStarted, setClockStarted] = useState(false);   const [thinking, setThinking] = useState(false);   const [engineStatus, setEngineStatus] = useState('Ready');   const [engineError, setEngineError] = useState('');   const [selected, setSelected] = useState(null);   const [pendingPromotion, setPendingPromotion] = useState(null);   const [orientation, setOrientation] = useState('white');   const [winner, setWinner] = useState('');   const [gameMessage, setGameMessage] = useState('');   const [outcomePopup, setOutcomePopup] = useState(null);   const [confettiBurst, setConfettiBurst] = useState(null);   const [onlineConnected, setOnlineConnected] = useState(false);   const [roomCode, setRoomCode] = useState('');   const [roomInput, setRoomInput] = useState('');   const [opponentName, setOpponentName] = useState('Waiting for player'); const [opponentCountry, setOpponentCountry] = useState('');   const [onlineMatchType, setOnlineMatchType] = useState('private');   const [chat, setChat] = useState([]);   const [chatText, setChatText] = useState('');   const [myColor, setMyColor] = useState('w');   const [puzzleBank, setPuzzleBank] = useState([]);   const [puzzleLoadError, setPuzzleLoadError] = useState('');   const [puzzleIndex, setPuzzleIndex] = useState(0);   const [puzzleGame, setPuzzleGame] = useState(() => new Chess(dailyPuzzle.fen));   const [puzzleSelected, setPuzzleSelected] = useState(null);   const [puzzleFeedback, setPuzzleFeedback] = useState('');   const [puzzleSolved, setPuzzleSolved] = useState(false); const [puzzleWrongAttempts, setPuzzleWrongAttempts] = useState(0); const [puzzleFailed, setPuzzleFailed] = useState(false);   const [puzzleSolutionIndex, setPuzzleSolutionIndex] = useState(0);   const [puzzleFilter, setPuzzleFilter] = useState('All');   const [puzzleTheme, setPuzzleTheme] = useState('All');   const [puzzleHintMove, setPuzzleHintMove] = useState(null); const [puzzleHintBusy, setPuzzleHintBusy] = useState(false); const [puzzleFreeHintUsed, setPuzzleFreeHintUsed] = useState(false); const puzzleHintBusyRef = useRef(false);   const [puzzleAttempts, setPuzzleAttempts] = useState(0);
   const puzzleInterstitialProgressRef = useRef(null);
   if (puzzleInterstitialProgressRef.current === null) {
     try {
@@ -226,8 +213,88 @@ function App() {
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [accountMenuOpen]);   const endWatcherKeyRef = useRef('');   const launchEndCelebration = useCallback((customTitle = '', customTag = '') => {     const colors = ['#facc15', '#38bdf8', '#f43f5e', '#4ade80', '#c084fc', '#fb923c', '#22d3ee', '#fde047'];     const pieces = Array.from({ length: 64 }, (_, idx) => ({       id: idx,       left: `${((idx * 17) % 97) + 1}%`,       width: `${9 + (idx % 6)}px`,       height: `${13 + (idx % 8)}px`,       color: colors[idx % colors.length],       delay: `${(idx % 10) * 0.05}s`,       duration: `${2.6 + (idx % 7) * 0.25}s`,       driftX: `${((idx % 2 === 0 ? 1 : -1) * (24 + (idx % 6) * 18))}px`,       spinDeg: `${(idx % 2 === 0 ? 1 : -1) * (360 + (idx % 6) * 140)}deg`,     }));     const burstId = Date.now() + Math.random();     setConfettiBurst({ id: burstId, pieces });     if (customTitle) {       setOutcomePopup({ id: burstId, tag: customTag || 'MATCH RESULT', title: customTitle });       setTimeout(() => setOutcomePopup(prev => (prev?.id === burstId ? null : prev)), 4500);     }     setTimeout(() => setConfettiBurst(prev => (prev?.id === burstId ? null : prev)), 5600);   }, []);    useEffect(() => {     if (page !== 'game') {       endWatcherKeyRef.current = '';       return;     }     const isOver = Boolean(winner) || clocks?.white === 0 || clocks?.black === 0 || Boolean(game?.isGameOver?.());     if (!isOver) {       endWatcherKeyRef.current = '';       return;     }     const endKey = `${winner || ''}|${clocks?.white ?? ''}|${clocks?.black ?? ''}|${game?.fen?.() || ''}`;     if (endWatcherKeyRef.current === endKey) return;     endWatcherKeyRef.current = endKey;      const pName = (profile?.name || serverPlayer?.name || 'You').trim() || 'You';     const oppLabel = gameMode === 'online' ? (opponentName || 'Opponent') : 'AI';     const wLower = String(winner || '').toLowerCase();     const userSide = orientation === 'black' ? 'black' : 'white';     let title = 'Game Over';     let tag = 'GAME OVER';     if (/draw|stalemate/i.test(wLower) || game?.isDraw?.() || game?.isStalemate?.()) {       title = 'Match Drawn';       tag = 'DRAW';     } else if (wLower === 'win') {       title = `${pName} Won`;       tag = 'VICTORY';     } else if (wLower === 'loss') {       title = `${oppLabel} Won`;       tag = 'DEFEAT';     } else if (clocks?.white === 0 || clocks?.black === 0) {       const userLostOnTime = (userSide === 'white' && clocks?.white === 0) || (userSide === 'black' && clocks?.black === 0);       title = userLostOnTime ? `${oppLabel} Won` : `${pName} Won`;       tag = userLostOnTime ? 'DEFEAT' : 'VICTORY';     }     launchEndCelebration(title, tag);   }, [page, winner, clocks?.white, clocks?.black, game, profile?.name, serverPlayer?.name, gameMode, opponentName, orientation, launchEndCelebration]);     const socketRef = useRef(null);   const sessionRef = useRef(readSession());   const sessionPromiseRef = useRef(null);   const gameRef = useRef(game);   const profileRef = useRef(profile);   const pageRef = useRef(page);   const backStateRef = useRef({ page, gameMode, winner, game, roomCode, matchmaking, authModalStep, backConfirmModal });   const completedGameRef = useRef('');
-  const gameExitPenaltyAppliedRef = useRef(false);   const toastRef = useRef(null); const keyboardOpenRef = useRef(false);   const activeGameRef = useRef(false);   const engineRunRef = useRef(0);   const recordFinishedGameRef = useRef(null);   const myColorRef = useRef('w');   const activeClockSideRef = useRef('white');   const clockLastTickRef = useRef(Date.now());   const clockRemainderMsRef = useRef(0);   const clockExpiredRef = useRef(false);    useEffect(() => { profileRef.current = profile; }, [profile, accountMode]);   useLayoutEffect(() => {     pageRef.current = page;     backStateRef.current = { page, gameMode, winner, game, roomCode, matchmaking, authModalStep, backConfirmModal, clocks };   }, [page, gameMode, winner, game, roomCode, matchmaking, authModalStep, backConfirmModal, clocks]);    const notify = useCallback((message) => {     setToast(message);     if (toastRef.current) clearTimeout(toastRef.current);     toastRef.current = setTimeout(() => setToast(''), 2700);   }, []);    const updateProfile = useCallback((patch) => setProfile(previous => ({ ...stripLegacyXpFields(previous), ...stripLegacyXpFields(patch) })), []);
+  }, [accountMenuOpen]);   const endWatcherKeyRef = useRef('');   const launchEndCelebration = useCallback((customTitle = '', customTag = '') => {     const colors = ['#facc15', '#38bdf8', '#f43f5e', '#4ade80', '#c084fc', '#fb923c', '#22d3ee', '#fde047'];     const pieces = Array.from({ length: 64 }, (_, idx) => ({       id: idx,       left: `${((idx * 17) % 97) + 1}%`,       width: `${9 + (idx % 6)}px`,       height: `${13 + (idx % 8)}px`,       color: colors[idx % colors.length],       delay: `${(idx % 10) * 0.05}s`,       duration: `${2.6 + (idx % 7) * 0.25}s`,       driftX: `${((idx % 2 === 0 ? 1 : -1) * (24 + (idx % 6) * 18))}px`,       spinDeg: `${(idx % 2 === 0 ? 1 : -1) * (360 + (idx % 6) * 140)}deg`,     }));     const burstId = Date.now() + Math.random();     setConfettiBurst({ id: burstId, pieces });     if (customTitle) {       setOutcomePopup({ id: burstId, tag: customTag || 'MATCH RESULT', title: customTitle });       setTimeout(() => setOutcomePopup(prev => (prev?.id === burstId ? null : prev)), 4500);     }     setTimeout(() => setConfettiBurst(prev => (prev?.id === burstId ? null : prev)), 5600);   }, []);    useEffect(() => {     if (page !== 'game') {       endWatcherKeyRef.current = '';       return;     }     const isOver = Boolean(winner) || clocks?.white === 0 || clocks?.black === 0 || Boolean(game?.isGameOver?.());     if (!isOver) {       endWatcherKeyRef.current = '';       return;     }     const endKey = `${winner || ''}|${clocks?.white ?? ''}|${clocks?.black ?? ''}|${game?.fen?.() || ''}`;     if (endWatcherKeyRef.current === endKey) return;     endWatcherKeyRef.current = endKey;      const pName = (profile?.name || serverPlayer?.name || 'You').trim() || 'You';     const oppLabel = gameMode === 'online' ? (opponentName || 'Opponent') : 'AI';     const wLower = String(winner || '').toLowerCase();     const userSide = orientation === 'black' ? 'black' : 'white';     let title = 'Game Over';     let tag = 'GAME OVER';     if (/draw|stalemate/i.test(wLower) || game?.isDraw?.() || game?.isStalemate?.()) {       title = 'Match Drawn';       tag = 'DRAW';     } else if (wLower === 'win') {       title = `${pName} Won`;       tag = 'VICTORY';     } else if (wLower === 'loss') {       title = `${oppLabel} Won`;       tag = 'DEFEAT';     } else if (clocks?.white === 0 || clocks?.black === 0) {       const userLostOnTime = (userSide === 'white' && clocks?.white === 0) || (userSide === 'black' && clocks?.black === 0);       title = userLostOnTime ? `${oppLabel} Won` : `${pName} Won`;       tag = userLostOnTime ? 'DEFEAT' : 'VICTORY';     }     launchEndCelebration(title, tag);   }, [page, winner, clocks?.white, clocks?.black, game, profile?.name, serverPlayer?.name, gameMode, opponentName, orientation, launchEndCelebration]);     const socketRef = useRef(null);   const sessionRef = useRef(readSession());   const sessionPromiseRef = useRef(null);   const gameRef = useRef(game);   const profileRef = useRef(profile);
+   const musicPlayerRef = useRef(null);
+   const musicWasPlayingRef = useRef(false);
+   const musicUnlockedRef = useRef(false);   const pageRef = useRef(page);   const backStateRef = useRef({ page, gameMode, winner, game, roomCode, matchmaking, authModalStep, backConfirmModal });   const completedGameRef = useRef('');
+  const gameExitPenaltyAppliedRef = useRef(false);   const toastRef = useRef(null); const keyboardOpenRef = useRef(false);   const activeGameRef = useRef(false);   const engineRunRef = useRef(0);   const recordFinishedGameRef = useRef(null);   const myColorRef = useRef('w');   const activeClockSideRef = useRef('white');   const clockLastTickRef = useRef(Date.now());   const clockRemainderMsRef = useRef(0);   const clockExpiredRef = useRef(false);    useEffect(() => { profileRef.current = profile; }, [profile, accountMode]);
+   useEffect(() => {
+     if (typeof window === 'undefined' || typeof Audio === 'undefined') return undefined;
+     const player = new Audio('/audio/chess-knockz-bg.mp3');
+     player.loop = true;
+     player.preload = 'auto';
+     player.volume = Math.min(1, Math.max(0, Number(profileRef.current.musicVolume ?? 18) / 100));
+     musicPlayerRef.current = player;
+
+     const removeUnlockListeners = () => {
+       document.removeEventListener('pointerdown', startOnFirstInteraction, true);
+       document.removeEventListener('keydown', startOnFirstInteraction, true);
+     };
+     const startOnFirstInteraction = () => {
+       if (profileRef.current.musicEnabled === false || !player.paused) return;
+       player.volume = Math.min(1, Math.max(0, Number(profileRef.current.musicVolume ?? 18) / 100));
+       const playback = player.play();
+       if (playback && typeof playback.then === 'function') {
+         playback.then(() => {
+           musicUnlockedRef.current = true;
+           removeUnlockListeners();
+         }).catch(error => console.info('[Chess music] Waiting for user interaction:', error?.message || error));
+       } else {
+         musicUnlockedRef.current = true;
+         removeUnlockListeners();
+       }
+     };
+     document.addEventListener('pointerdown', startOnFirstInteraction, true);
+     document.addEventListener('keydown', startOnFirstInteraction, true);
+
+     const handleVisibilityChange = () => {
+       if (document.hidden) {
+         musicWasPlayingRef.current = !player.paused && profileRef.current.musicEnabled !== false;
+         player.pause();
+       } else if (musicWasPlayingRef.current && profileRef.current.musicEnabled !== false) {
+         player.volume = Math.min(1, Math.max(0, Number(profileRef.current.musicVolume ?? 18) / 100));
+         const playback = player.play();
+         if (playback && typeof playback.catch === 'function') {
+           playback.catch(error => console.warn('[Chess music] Resume unavailable:', error?.message || error));
+         }
+       }
+     };
+     document.addEventListener('visibilitychange', handleVisibilityChange);
+
+     return () => {
+       removeUnlockListeners();
+       document.removeEventListener('visibilitychange', handleVisibilityChange);
+       player.pause();
+       player.removeAttribute('src');
+       player.load();
+       if (musicPlayerRef.current === player) musicPlayerRef.current = null;
+       musicWasPlayingRef.current = false;
+       musicUnlockedRef.current = false;
+     };
+   }, []);
+
+   useEffect(() => {
+     const player = musicPlayerRef.current;
+     if (player) player.volume = Math.min(1, Math.max(0, Number(profile.musicVolume ?? 18) / 100));
+   }, [profile.musicVolume]);   useLayoutEffect(() => {     pageRef.current = page;     backStateRef.current = { page, gameMode, winner, game, roomCode, matchmaking, authModalStep, backConfirmModal, clocks };   }, [page, gameMode, winner, game, roomCode, matchmaking, authModalStep, backConfirmModal, clocks]);    const notify = useCallback((message) => {     setToast(message);     if (toastRef.current) clearTimeout(toastRef.current);     toastRef.current = setTimeout(() => setToast(''), 2700);   }, []);    const updateProfile = useCallback((patch) => setProfile(previous => ({ ...stripLegacyXpFields(previous), ...stripLegacyXpFields(patch) })), []);
+   const handleMusicToggle = useCallback((enabled) => {
+     updateProfile({ musicEnabled: Boolean(enabled) });
+     const player = musicPlayerRef.current;
+     if (!player) return;
+     if (!enabled) {
+       player.pause();
+       musicWasPlayingRef.current = false;
+       return;
+     }
+     player.volume = Math.min(1, Math.max(0, Number(profileRef.current.musicVolume ?? 18) / 100));
+     const playback = player.play();
+     if (playback && typeof playback.then === 'function') {
+       playback.then(() => { musicUnlockedRef.current = true; })
+         .catch(error => console.warn('[Chess music] Playback unavailable:', error?.message || error));
+     } else {
+       musicUnlockedRef.current = true;
+     }
+   }, [updateProfile]);
   const syncPendingPuzzleCompletions = useCallback(async () => {
     const session = sessionRef.current || readSession();
     const accountType = String(session?.accountType || session?.player?.accountType || '').toLowerCase();
@@ -1008,14 +1075,14 @@ function App() {
              <button type="button" className="ck-account-popover-close" aria-label="Close account menu" onClick={() => setAccountMenuOpen(false)}><X size={16}/></button>
            </div>
            <div className="ck-account-popover-actions">
-             <button type="button" className="ck-account-menu-item" role="menuitem" onClick={() => { setCkLicensePopupOpen(true);  setAccountMenuOpen(false); navigateTo('profile'); }}><UserRound size={17}/> My Profile</button>
+             <button type="button" className="ck-account-menu-item" role="menuitem" onClick={() => {   setAccountMenuOpen(false); navigateTo('profile'); }}><UserRound size={17}/> My Profile</button>
              {accountMode === 'guest' ? <>
-               <button type="button" className="ck-account-menu-item ck-account-menu-primary" role="menuitem" onClick={() => { setCkLicensePopupOpen(true);  setAccountMenuOpen(false); setAuthModalStep('signin'); }}><ShieldCheck size={17}/> Sign in / Create account</button>
-               <button type="button" className="ck-account-menu-item" role="menuitem" onClick={() => { setCkLicensePopupOpen(true);  setAccountMenuOpen(false); navigateTo('online'); }}><Users size={17}/> Continue as Guest</button>
+               <button type="button" className="ck-account-menu-item ck-account-menu-primary" role="menuitem" onClick={() => {   setAccountMenuOpen(false); setAuthModalStep('signin'); }}><ShieldCheck size={17}/> Sign in / Create account</button>
+               <button type="button" className="ck-account-menu-item" role="menuitem" onClick={() => {   setAccountMenuOpen(false); navigateTo('online'); }}><Users size={17}/> Continue as Guest</button>
              </> : <button type="button" className="ck-account-menu-item ck-account-menu-logout" role="menuitem" onClick={async () => { setAccountMenuOpen(false); await logoutAccount(); }}><ArrowLeft size={17}/> Log out</button>}
            </div>
          </div>}
-       </header>        {page === 'learn' && <LearnAcademy boardTheme={currentTheme.id} onBack={() => navigateTo('home')} />}        {page === 'home' && <HomePage profile={profile} arenaStats={arenaStats} timeControl={timeControl} setTimeControl={setTimeControl} onOnline={openOnline} onFriend={() => navigateTo('friend')} onAI={() => navigateTo('ai')} onQuickAI={() => navigateTo('ai')} onPuzzle={() => navigateTo('puzzles')} onLearn={() => navigateTo('learn')} onRankings={() => navigateTo('rankings')} onSettings={() => navigateTo('settings')} />}       {page === 'rankings' && <RankingsPage serverLeaderboard={serverLeaderboard} setServerLeaderboard={setServerLeaderboard} setArenaStats={setArenaStats} serverPlayer={serverPlayer} sessionToken={sessionRef.current?.token || ''} onBeforeLoad={syncPendingPuzzleCompletions} onBack={() => navigateTo('home')} onPlayOnline={openOnline} />}       {page === 'online' && <BattleOnlinePage connected={onlineConnected} arenaStats={arenaStats} connectionError={multiplayerError} onRetry={retryMultiplayerConnection} searching={matchmaking} timeControl={timeControl} setTimeControl={setTimeControl} onFind={findOnlineMatch} onCancel={cancelOnlineMatch} onBack={() => navigateTo('home')} />}       {page === 'friend' && <OnlinePage connected={onlineConnected} connectionError={multiplayerError} onRetry={retryMultiplayerConnection} timeControl={timeControl} setTimeControl={setTimeControl} roomInput={roomInput} setRoomInput={setRoomInput} onCreate={createRoom} onJoin={joinRoom} onBack={() => navigateTo('home')} />}       {page === 'ai' && <AiSetupPage skill={skill} setSkill={setSkill} timeControl={timeControl} setTimeControl={setTimeControl} undoEnabled={aiUndoEnabled} setUndoEnabled={setAiUndoEnabled} onStart={() => startGame('ai')} onBack={() => navigateTo('home')} />}       {page === 'game' && <GamePage game={game} allowUndo={gameMode !== 'ai' || aiUndoEnabled} showMoveHints={profile.showMoveHints !== false} boardTheme={currentTheme.id} playerName={profile.name} onCopyRoomCode={copyRoomInvite} gameMode={gameMode} skill={skill} thinking={thinking} engineStatus={engineStatus} engineError={engineError} currentStatus={currentStatus} historyRows={historyRows} selected={selected} selectedMoves={selectedMoves} visibleBoard={visibleBoard} orientation={orientation} setOrientation={setOrientation} clocks={clocks} timeControl={timeControl} activeTime={activeTime} clockStarted={clockStarted} winner={winner} gameMessage={gameMessage} roomCode={roomCode} opponentName={opponentName} opponentCountry={opponentCountry} playerCountry={serverPlayer?.country || profile.country || ''} myColor={myColor} onlineMatchType={onlineMatchType} chat={chat} chatText={chatText} setChatText={setChatText} onChat={sendChat} onSquare={onSquareClick} onUndo={undoMove} onReset={() => gameMode === 'online' ? socketRef.current?.emit('rematch', { room: roomCode }) : startFreshGame()} onResign={finishByResignation} onBack={() => navigateTo('home')} onDraw={() => { if (gameMode === 'online') socketRef.current?.emit('offer-draw', { room: roomCode }); else if (window.confirm(gameMode === 'local' ? 'Do both players agree to end this local match as a draw?' : 'End this practice game and record it as a draw?')) { recordFinishedGame(game, 'Draw'); } }} onPromotion={piece => pendingPromotion && performMove(pendingPromotion.from, pendingPromotion.to, piece)} pendingPromotion={pendingPromotion} />}       {page === 'puzzles' && <PuzzlePage boardTheme={currentTheme.id} puzzleGame={puzzleGame} puzzle={activePuzzle} bankCount={puzzleBank.length} loadError={puzzleLoadError} selected={puzzleSelected} solved={puzzleSolved} feedback={puzzleFeedback} onSquare={clickPuzzleSquare} onReset={resetPuzzle} onNext={nextPuzzle} onHint={hintPuzzle} hintMove={puzzleHintMove} hintBusy={puzzleHintBusy} freeHintUsed={puzzleFreeHintUsed} attempts={puzzleAttempts} completedCount={['email','firebase'].includes(String(sessionRef.current?.accountType || sessionRef.current?.player?.accountType || '').toLowerCase()) ? (Number(serverPlayer?.puzzlesSolved) || 0) : (profile.completedPuzzles?.length || 0)} solvedCount={['email','firebase'].includes(String(sessionRef.current?.accountType || sessionRef.current?.player?.accountType || '').toLowerCase()) ? (Number(serverPlayer?.puzzlesSolved) || 0) : (Number(profile.puzzlesSolved) || 0)} difficultyFilter={puzzleFilter} themeFilter={puzzleTheme} themes={puzzleThemesList} onDifficultyFilter={changePuzzleFilter} onThemeFilter={changePuzzleTheme} onHome={() => setPage('home')}/>}       {page === 'profile' && <ProfilePage profile={profile} serverPlayer={serverPlayer} serverMatches={serverMatches} serverLeaderboard={serverLeaderboard} setProfile={updateProfile} name={profileName} setName={setProfileName} expanded={gameHistoryExpanded} setExpanded={setGameHistoryExpanded} />}       {page === 'rewards' && <RewardsPage profile={profile} themes={boardThemes} pieceThemes={pieceThemes} onTheme={buyTheme} onPieceTheme={buyPieceTheme} onWatchAd={null} />}       {page === 'settings' && <SettingsPage profile={profile} onChange={updateProfile} onBack={() => setPage('home')} onRewards={() => setPage('rewards')} onExport={exportLocalData} onDeleteAccount={deleteAccount} onPrivacyOptions={privacyOptionsAvailable ? async () => { try { await openAdPrivacyOptions(); setPrivacyOptionsAvailable(hasAdPrivacyOptions()); } catch (error) { console.warn('Ad privacy choices could not be opened:', error); } } : undefined} />}       <footer className="app-footer"><span>CHESS KNOCKZ</span><i>•</i> PLAY WITH PURPOSE <small>BUILD 0.6.0 · DUEL ARENA</small></footer>     </main>     {<><div className="admob-banner-slot" aria-hidden="true"></div>
+       </header>        {page === 'learn' && <LearnAcademy boardTheme={currentTheme.id} onBack={() => navigateTo('home')} />}        {page === 'home' && <HomePage profile={profile} arenaStats={arenaStats} timeControl={timeControl} setTimeControl={setTimeControl} onOnline={openOnline} onFriend={() => navigateTo('friend')} onAI={() => navigateTo('ai')} onQuickAI={() => navigateTo('ai')} onPuzzle={() => navigateTo('puzzles')} onLearn={() => navigateTo('learn')} onRankings={() => navigateTo('rankings')} onSettings={() => navigateTo('settings')} />}       {page === 'rankings' && <RankingsPage serverLeaderboard={serverLeaderboard} setServerLeaderboard={setServerLeaderboard} setArenaStats={setArenaStats} serverPlayer={serverPlayer} sessionToken={sessionRef.current?.token || ''} onBeforeLoad={syncPendingPuzzleCompletions} onBack={() => navigateTo('home')} onPlayOnline={openOnline} />}       {page === 'online' && <BattleOnlinePage connected={onlineConnected} arenaStats={arenaStats} connectionError={multiplayerError} onRetry={retryMultiplayerConnection} searching={matchmaking} timeControl={timeControl} setTimeControl={setTimeControl} onFind={findOnlineMatch} onCancel={cancelOnlineMatch} onBack={() => navigateTo('home')} />}       {page === 'friend' && <OnlinePage connected={onlineConnected} connectionError={multiplayerError} onRetry={retryMultiplayerConnection} timeControl={timeControl} setTimeControl={setTimeControl} roomInput={roomInput} setRoomInput={setRoomInput} onCreate={createRoom} onJoin={joinRoom} onBack={() => navigateTo('home')} />}       {page === 'ai' && <AiSetupPage skill={skill} setSkill={setSkill} timeControl={timeControl} setTimeControl={setTimeControl} undoEnabled={aiUndoEnabled} setUndoEnabled={setAiUndoEnabled} onStart={() => startGame('ai')} onBack={() => navigateTo('home')} />}       {page === 'game' && <GamePage game={game} allowUndo={gameMode !== 'ai' || aiUndoEnabled} showMoveHints={profile.showMoveHints !== false} boardTheme={currentTheme.id} playerName={profile.name} onCopyRoomCode={copyRoomInvite} gameMode={gameMode} skill={skill} thinking={thinking} engineStatus={engineStatus} engineError={engineError} currentStatus={currentStatus} historyRows={historyRows} selected={selected} selectedMoves={selectedMoves} visibleBoard={visibleBoard} orientation={orientation} setOrientation={setOrientation} clocks={clocks} timeControl={timeControl} activeTime={activeTime} clockStarted={clockStarted} winner={winner} gameMessage={gameMessage} roomCode={roomCode} opponentName={opponentName} opponentCountry={opponentCountry} playerCountry={serverPlayer?.country || profile.country || ''} myColor={myColor} onlineMatchType={onlineMatchType} chat={chat} chatText={chatText} setChatText={setChatText} onChat={sendChat} onSquare={onSquareClick} onUndo={undoMove} onReset={() => gameMode === 'online' ? socketRef.current?.emit('rematch', { room: roomCode }) : startFreshGame()} onResign={finishByResignation} onBack={() => navigateTo('home')} onDraw={() => { if (gameMode === 'online') socketRef.current?.emit('offer-draw', { room: roomCode }); else if (window.confirm(gameMode === 'local' ? 'Do both players agree to end this local match as a draw?' : 'End this practice game and record it as a draw?')) { recordFinishedGame(game, 'Draw'); } }} onPromotion={piece => pendingPromotion && performMove(pendingPromotion.from, pendingPromotion.to, piece)} pendingPromotion={pendingPromotion} />}       {page === 'puzzles' && <PuzzlePage boardTheme={currentTheme.id} puzzleGame={puzzleGame} puzzle={activePuzzle} bankCount={puzzleBank.length} loadError={puzzleLoadError} selected={puzzleSelected} solved={puzzleSolved} feedback={puzzleFeedback} onSquare={clickPuzzleSquare} onReset={resetPuzzle} onNext={nextPuzzle} onHint={hintPuzzle} hintMove={puzzleHintMove} hintBusy={puzzleHintBusy} freeHintUsed={puzzleFreeHintUsed} attempts={puzzleAttempts} completedCount={['email','firebase'].includes(String(sessionRef.current?.accountType || sessionRef.current?.player?.accountType || '').toLowerCase()) ? (Number(serverPlayer?.puzzlesSolved) || 0) : (profile.completedPuzzles?.length || 0)} solvedCount={['email','firebase'].includes(String(sessionRef.current?.accountType || sessionRef.current?.player?.accountType || '').toLowerCase()) ? (Number(serverPlayer?.puzzlesSolved) || 0) : (Number(profile.puzzlesSolved) || 0)} difficultyFilter={puzzleFilter} themeFilter={puzzleTheme} themes={puzzleThemesList} onDifficultyFilter={changePuzzleFilter} onThemeFilter={changePuzzleTheme} onHome={() => setPage('home')}/>}       {page === 'profile' && <ProfilePage profile={profile} serverPlayer={serverPlayer} serverMatches={serverMatches} serverLeaderboard={serverLeaderboard} setProfile={updateProfile} name={profileName} setName={setProfileName} expanded={gameHistoryExpanded} setExpanded={setGameHistoryExpanded} />}       {page === 'rewards' && <RewardsPage profile={profile} themes={boardThemes} pieceThemes={pieceThemes} onTheme={buyTheme} onPieceTheme={buyPieceTheme} onWatchAd={null} />}       {page === 'settings' && <SettingsPage profile={profile} onChange={updateProfile} onMusicToggle={handleMusicToggle} onBack={() => setPage('home')} onRewards={() => setPage('rewards')} onExport={exportLocalData} onDeleteAccount={deleteAccount} onPrivacyOptions={privacyOptionsAvailable ? async () => { try { await openAdPrivacyOptions(); setPrivacyOptionsAvailable(hasAdPrivacyOptions()); } catch (error) { console.warn('Ad privacy choices could not be opened:', error); } } : undefined} />}       <footer className="app-footer"><span>CHESS KNOCKZ</span><i>•</i> PLAY WITH PURPOSE <small>BUILD 0.6.0 · DUEL ARENA</small></footer>     </main>     {<><div className="admob-banner-slot" aria-hidden="true"></div>
       <nav className="mobile-bottom-nav" aria-label="Quick navigation">       <button className={page === 'home' || ['online','friend','ai'].includes(page) ? 'active' : ''} onClick={() => navigateTo('home')}><House size={19}/><span>Home</span></button>       <button className={page === 'puzzles' ? 'active' : ''} onClick={() => navigateTo('puzzles')}><Target size={19}/><span>Puzzles</span></button>       <button className={page === 'rankings' ? 'active' : ''} onClick={() => navigateTo('rankings')}><Trophy size={19}/><span>Rankings</span></button>       <button className={page === 'profile' ? 'active' : ''} onClick={() => navigateTo('profile')}><UserRound size={19}/><span>Profile</span></button>     </nav></>}     {mobileMenu && <button className="mobile-scrim" aria-label="Close menu" onClick={() => setMobileMenu(false)}/>}     {pendingPromotion && <div className="modal-backdrop"><div className="promotion-modal"><div className="eyebrow">PAWN PROMOTION</div><h3>Choose your piece</h3><div className="promotion-options">{['q', 'r', 'b', 'n'].map(piece => <button key={piece} onClick={() => performMove(pendingPromotion.from, pendingPromotion.to, piece)}><img src={`/pieces/${game.turn()}-${piece}.webp`} alt={`${({ q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight' })[piece]} promotion`}/><small>{({ q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight' })[piece]}</small></button>)}</div></div></div>}      {backConfirmModal === 'end-game' && <div className="modal-backdrop" role="presentation"><div className="promotion-modal" role="dialog" aria-modal="true" aria-labelledby="back-exit-game-title"><div className="eyebrow">GAME IN PROGRESS</div><h3 id="back-exit-game-title">Are you sure you want to exit?</h3><p style={{ fontSize: 12, opacity: 0.85, margin: '8px 0 18px' }}>
           {(!winner && !game.isGameOver() && clocks.white !== 0 && clocks.black !== 0 && game.history().length > 0)
             ? (gameMode === 'online'
@@ -1026,7 +1093,7 @@ function App() {
             : (!winner && !game.isGameOver() && clocks.white !== 0 && clocks.black !== 0)
               ? 'You have not made a move yet. Exiting now will not change Ranking Points.'
               : 'This match has already finished. No early-exit penalty will be applied.'}
-        </p><div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}><button type="button" className="primary-button" onClick={() => { setCkLicensePopupOpen(true);  setBackConfirmModal(null); applyGameExitPenalty(); leaveActiveGame('home'); }}>Yes, exit</button><button type="button" className="secondary-button" onClick={() => setBackConfirmModal(null)}>Stay in game</button></div></div></div>}      {backConfirmModal === 'exit-app' && <div className="modal-backdrop" role="presentation"><div className="promotion-modal ck-exit-app-modal" role="dialog" aria-modal="true" aria-labelledby="back-exit-app-title"><div className="eyebrow">DUEL ARENA</div><h3 id="back-exit-app-title">Are you sure you want to exit?</h3><div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 16 }}><button type="button" className="primary-button" onClick={() => { setCkLicensePopupOpen(true);  setBackConfirmModal(null); exitApplication(); }}>Yes, exit</button><button type="button" className="secondary-button" onClick={() => setBackConfirmModal(null)}>Stay in app</button></div></div></div>}      {toast && <div className="toast"><Sparkles size={16}/>{toast}</div>}     {outcomePopup && (       <div key={outcomePopup.id} className="ck-outcome-popup" role="status" aria-live="polite" style={{ zIndex: 9999 }}>         <div className="ck-outcome-popup__tag">{outcomePopup.tag}</div>         <div className="ck-outcome-popup__title">{outcomePopup.title}</div>       </div>     )}     {confettiBurst && (       <div className="ck-confetti-layer" aria-hidden="true" style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 9998, overflow: 'hidden' }}>         {confettiBurst.pieces.map(p => (           <span             key={`${confettiBurst.id}-${p.id}`}             className="ck-confetti-piece"             style={{               position: 'fixed',               top: '-18px',               left: p.left,               width: p.width,               height: p.height,               backgroundColor: p.color,               animationDelay: p.delay,               animationDuration: p.duration,               '--drift-x': p.driftX,               '--spin-deg': p.spinDeg,             }}           />         ))}       </div>     )}     <AuthModals       apiBase={API}       step={authModalStep}       onClose={() => setAuthModalStep(null)}       onSessionReady={(data) => {         acceptAccountSession(data);         setAuthModalStep(null);       }}       onGuestContinue={() => {         setAuthModalStep(null);         navigateTo('online');       }}       onLogout={logoutAccount} onDeleteAccount={deleteAccount}       initialPlayer={profile}     />   </div>; }  function PageIntro({ eyebrow, title, description, action }) {   return <div className="page-intro"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>; }  function HomePage({ profile, arenaStats, onOnline, onFriend, onAI, onPuzzle, onLearn }) {
+        </p><div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}><button type="button" className="primary-button" onClick={() => {   setBackConfirmModal(null); applyGameExitPenalty(); leaveActiveGame('home'); }}>Yes, exit</button><button type="button" className="secondary-button" onClick={() => setBackConfirmModal(null)}>Stay in game</button></div></div></div>}      {backConfirmModal === 'exit-app' && typeof document !== 'undefined' && createPortal(<div className="modal-backdrop ck-exit-app-backdrop" role="presentation"><div className="promotion-modal ck-exit-app-modal" role="dialog" aria-modal="true" aria-labelledby="back-exit-app-title"><div className="eyebrow">DUEL ARENA</div><h3 id="back-exit-app-title">Are you sure you want to exit?</h3><div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 16 }}><button type="button" className="primary-button" onClick={() => {   setBackConfirmModal(null); exitApplication(); }}>Yes, exit</button><button type="button" className="secondary-button" onClick={() => setBackConfirmModal(null)}>Stay in app</button></div></div></div>, document.body)}      {toast && <div className="toast"><Sparkles size={16}/>{toast}</div>}     {outcomePopup && (       <div key={outcomePopup.id} className="ck-outcome-popup" role="status" aria-live="polite" style={{ zIndex: 9999 }}>         <div className="ck-outcome-popup__tag">{outcomePopup.tag}</div>         <div className="ck-outcome-popup__title">{outcomePopup.title}</div>       </div>     )}     {confettiBurst && (       <div className="ck-confetti-layer" aria-hidden="true" style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 9998, overflow: 'hidden' }}>         {confettiBurst.pieces.map(p => (           <span             key={`${confettiBurst.id}-${p.id}`}             className="ck-confetti-piece"             style={{               position: 'fixed',               top: '-18px',               left: p.left,               width: p.width,               height: p.height,               backgroundColor: p.color,               animationDelay: p.delay,               animationDuration: p.duration,               '--drift-x': p.driftX,               '--spin-deg': p.spinDeg,             }}           />         ))}       </div>     )}     <AuthModals       apiBase={API}       step={authModalStep}       onClose={() => setAuthModalStep(null)}       onSessionReady={(data) => {         acceptAccountSession(data);         setAuthModalStep(null);       }}       onGuestContinue={() => {         setAuthModalStep(null);         navigateTo('online');       }}       onLogout={logoutAccount} onDeleteAccount={deleteAccount}       initialPlayer={profile}     />   </div>; }  function PageIntro({ eyebrow, title, description, action }) {   return <div className="page-intro"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>; }  function HomePage({ profile, arenaStats, onOnline, onFriend, onAI, onPuzzle, onLearn }) {
   const openingTitles = ["QUEEN'S GAMBIT", "KING'S INDIAN DEFENCE", "SICILIAN DEFENCE", "FRENCH DEFENCE", "RUY LOPEZ"];
   const [openingTitleIndex, setOpeningTitleIndex] = useState(0);
   useEffect(() => {
@@ -1204,7 +1271,7 @@ function RankingsPage({ serverLeaderboard, setServerLeaderboard, setArenaStats, 
       <div className="ranking-topbar">
         <button className="back-button" onClick={onBack}><ArrowLeft size={15} /> Back</button>
         <div className="ranking-title-block"><span className="eyebrow">RANKED LEADERBOARD</span><h1>Chess Knockz Rankings</h1></div>
-        <button type="button" className="icon-button" title="Refresh rankings" aria-label="Refresh rankings" onClick={() => { setCkLicensePopupOpen(true);  forceRefreshRef.current = true; setRefreshVersion(value => value + 1); }}><RotateCcw size={16}/></button>
+        <button type="button" className="icon-button" title="Refresh rankings" aria-label="Refresh rankings" onClick={() => {   forceRefreshRef.current = true; setRefreshVersion(value => value + 1); }}><RotateCcw size={16}/></button>
         <button className="primary-button ranking-play-button" onClick={onPlayOnline}><Swords size={15} /> Play ranked</button>
       </div>
 
@@ -1572,93 +1639,238 @@ function TimeControlPicker({ timeControl, setTimeControl }) {   return <div clas
   );
 }
 
-function RewardsPage({ profile, themes = [], onTheme }) { return <div className="page-content"><BoardThemesModule activeBoard={profile?.theme || 'grandmaster'} onSelectBoard={(id) => { const chosen = themes.find((t) => t.id === id) || { id, name: id, price: 0, cost: 0, gems: 0, unlocked: true }; onTheme(chosen); }} /></div>; }  function SettingsPage({ profile, onChange, onBack, onRewards, onExport, onDeleteAccount, onPrivacyOptions }) {   const [showLicenses, setShowLicenses] = useState(false);   const [deleteBusy, setDeleteBusy] = useState(false);   const [deleteError, setDeleteError] = useState('');   return <div className="page-content"><button className="back-button" onClick={onBack}><ArrowLeft size={16}/> Back to arena</button><PageIntro eyebrow="PREFERENCES" title="Set up your arena." description="Personalise your appearance, sound cues, board hints, and account preferences."/>     <section className="settings-list">       <div className="settings-row"><div className="settings-icon">{profile.darkMode ? <Moon size={18}/> : <Sun size={18}/>}</div><div><b>Application theme</b><small>Royal Midnight Dark or Royal Porcelain Light</small></div><div className="choice-pair theme-choice-pair"><button title="Royal Midnight Dark" aria-label="Royal Midnight Dark" className={profile.darkMode ? 'selected' : ''} onClick={() => onChange({ darkMode: true })}><Moon size={14}/> Midnight</button><button title="Royal Porcelain Light" aria-label="Royal Porcelain Light" className={!profile.darkMode ? 'selected' : ''} onClick={() => onChange({ darkMode: false })}><Sun size={14}/> Porcelain</button></div></div>       <div className="settings-row"><div className="settings-icon">{profile.showMoveHints !== false ? <Target size={18}/> : <CircleHelp size={18}/>}</div><div><b>Possible-move indicators</b><small>Show legal destination dots and capture rings when selecting a piece</small></div><button className={`switch ${profile.showMoveHints !== false ? 'on' : ''}`} aria-pressed={profile.showMoveHints !== false} onClick={() => onChange({ showMoveHints: profile.showMoveHints === false })}><span/></button></div>       <div className="settings-row"><div className="settings-icon">{profile.sound ? <Volume2 size={18}/> : <VolumeX size={18}/>}</div><div><b>Sound effects</b><small>Move, capture, double attack, check, and checkmate sound effects</small></div><button className={`switch ${profile.sound ? 'on' : ''}`} onClick={() => onChange({ sound: !profile.sound })}><span/></button></div>       <div className="settings-row"><div className="settings-icon"><Target size={18}/></div><div><b>Board theme</b><small>Current theme: {profile.theme}</small></div><button className="text-button" onClick={onRewards}>Change theme <ChevronRight size={15}/></button></div>       <div className="settings-row"><div className="settings-icon"><ShieldCheck size={18}/></div><div><b>Profile backup</b><small>Download a JSON backup of your local preferences and practice history</small></div><button className="text-button" onClick={onExport}>Export profile <Download size={15}/></button></div>       {onPrivacyOptions && <div className="settings-row"><div className="settings-icon"><ShieldCheck size={18}/></div><div><b>Ad privacy choices</b><small>Review or change your advertising consent preferences</small></div><button className="text-button" onClick={onPrivacyOptions}>Privacy options <ChevronRight size={15}/></button></div>}       <div className="settings-row"><div className="settings-icon"><Shield size={18}/></div><div><b>Open Source Licenses</b><small>Stockfish 19 Lite (GPLv3), React &amp; Capacitor (MIT), Lichess Puzzles (CC0-1.0)</small></div><button className="text-button" onClick={() => setShowLicenses(true)}>View licenses <ChevronRight size={15}/></button></div>     
-      <div className="settings-row">
-        <div><b>Delete Account</b><small>Permanently remove your account and saved profile data</small>
-      {ckLicensePopupOpen && (
-        <div
-          className="ck-license-popup-backdrop"
-          onClick={() => setCkLicensePopupOpen(false)}
-        >
-          <div
-            className="ck-license-popup-window"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-              <strong style={{ fontSize: "14px" }}>Open-Source Licenses &amp; Third-Party Notices</strong>
-              <button
-                type="button"
-                className="secondary-button"
-                style={{ padding: "4px 10px", fontSize: "11px" }}
-                onClick={() => setCkLicensePopupOpen(false)}
-              >
-                Close
-              </button>
-            </div>
-            <div style={{ fontSize: "12px", lineHeight: 1.55 }}>
-              <p><strong>Chess Knockz - Duel Arena</strong> uses the following free and open-source software libraries:</p>
-              <p><strong>Stockfish Chess Engine</strong> - GPL-3.0<br />https://github.com/official-stockfish/Stockfish</p>
-              <p><strong>chess.js</strong> - BSD-2-Clause<br />https://github.com/jhlywa/chess.js</p>
-              <p><strong>React</strong> - MIT License<br />https://react.dev</p>
-              <p><strong>Capacitor</strong> - MIT License<br />https://capacitorjs.com</p>
-              <p><strong>Socket.IO Client</strong> - MIT License<br />https://socket.io</p>
-              <p><strong>Lucide Icons</strong> - ISC License<br />https://lucide.dev</p>
-            </div>
+function RewardsPage({ profile, themes = [], onTheme }) { return <div className="page-content"><BoardThemesModule activeBoard={profile?.theme || 'grandmaster'} onSelectBoard={(id) => { const chosen = themes.find((t) => t.id === id) || { id, name: id, price: 0, cost: 0, gems: 0, unlocked: true }; onTheme(chosen); }} /></div>; }  function SettingsPage({
+  profile,
+  onChange,
+  onMusicToggle,
+  onBack,
+  onRewards,
+  onExport,
+  onDeleteAccount,
+  onPrivacyOptions
+}) {
+  const [showLicenses, setShowLicenses] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  return (
+    <div className="page-content settings-page">
+      <button type="button" className="back-button" onClick={onBack}>
+        <ArrowLeft size={16} /> Back to arena
+      </button>
+
+      <PageIntro
+        eyebrow="PREFERENCES"
+        title="Set up your arena."
+        description="Personalise your appearance, sound cues, board hints, and account preferences."
+      />
+
+      <section className="settings-list">
+        <div className="settings-row settings-theme-row">
+          <div className="settings-icon">
+            {profile.darkMode ? <Moon size={18} /> : <Sun size={18} />}
+          </div>
+          <div>
+            <b>Application theme</b>
+            <small>Royal Midnight Dark or Royal Porcelain Light</small>
+          </div>
+          <div className="choice-pair theme-choice-pair">
+            <button
+              type="button"
+              title="Royal Midnight Dark"
+              aria-label="Royal Midnight Dark"
+              className={profile.darkMode ? 'selected' : ''}
+              onClick={() => onChange({ darkMode: true })}
+            >
+              <Moon size={14} /> Midnight
+            </button>
+            <button
+              type="button"
+              title="Royal Porcelain Light"
+              aria-label="Royal Porcelain Light"
+              className={!profile.darkMode ? 'selected' : ''}
+              onClick={() => onChange({ darkMode: false })}
+            >
+              <Sun size={14} /> Porcelain
+            </button>
           </div>
         </div>
-      )}
-      {ckLicensePopupOpen && (
-        <div
-          className="ck-license-popup-backdrop"
-          onClick={() => setCkLicensePopupOpen(false)}
-        >
-          <div
-            className="ck-license-popup-window"
-            onClick={(e) => e.stopPropagation()}
+
+        <div className="settings-row">
+          <div className="settings-icon">
+            {profile.showMoveHints !== false ? <Target size={18} /> : <CircleHelp size={18} />}
+          </div>
+          <div>
+            <b>Possible-move indicators</b>
+            <small>Show legal destination dots and capture rings when selecting a piece</small>
+          </div>
+          <button
+            type="button"
+            className={`switch ${profile.showMoveHints !== false ? 'on' : ''}`}
+            aria-pressed={profile.showMoveHints !== false}
+            onClick={() => onChange({ showMoveHints: profile.showMoveHints === false })}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-              <strong style={{ fontSize: "14px" }}>Open-Source Licenses &amp; Third-Party Notices</strong>
-              <button
-                type="button"
-                className="secondary-button"
-                style={{ padding: "4px 10px", fontSize: "11px" }}
-                onClick={() => setCkLicensePopupOpen(false)}
-              >
-                Close
-              </button>
-            </div>
-            <div style={{ fontSize: "12px", lineHeight: 1.55 }}>
-              <p><strong>Chess Knockz - Duel Arena</strong> uses the following free and open-source software libraries:</p>
-              <p><strong>Stockfish Chess Engine</strong> - GPL-3.0<br />https://github.com/official-stockfish/Stockfish</p>
-              <p><strong>chess.js</strong> - BSD-2-Clause<br />https://github.com/jhlywa/chess.js</p>
-              <p><strong>React</strong> - MIT License<br />https://react.dev</p>
-              <p><strong>Capacitor</strong> - MIT License<br />https://capacitorjs.com</p>
-              <p><strong>Socket.IO Client</strong> - MIT License<br />https://socket.io</p>
-              <p><strong>Lucide Icons</strong> - ISC License<br />https://lucide.dev</p>
+            <span />
+          </button>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-icon">
+            {profile.sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
+          </div>
+          <div>
+            <b>Sound effects</b>
+            <small>Move, capture, double attack, check, and checkmate sound effects</small>
+          </div>
+          <button
+            type="button"
+            className={`switch ${profile.sound ? 'on' : ''}`}
+            aria-pressed={Boolean(profile.sound)}
+            onClick={() => onChange({ sound: !profile.sound })}
+          >
+            <span />
+          </button>
+        </div>
+
+        <div className="settings-row ck-music-row">
+          <div className="settings-icon">
+            {profile.musicEnabled !== false ? <Volume2 size={18} /> : <VolumeX size={18} />}
+          </div>
+          <div className="ck-music-details">
+            <b>Background music</b>
+            <small>Continuous gameplay music · loops automatically</small>
+            <div className="ck-music-volume-control">
+              <div className="ck-music-volume-label">
+                <span>Music volume</span>
+                <b>{Math.round(Number(profile.musicVolume ?? 18))}%</b>
+              </div>
+              <input
+                type="range"
+                className="ck-music-volume-slider"
+                min="0"
+                max="100"
+                step="1"
+                value={Math.min(100, Math.max(0, Number(profile.musicVolume ?? 18)))}
+                disabled={profile.musicEnabled === false}
+                aria-label="Background music volume"
+                onChange={event => onChange({ musicVolume: Number(event.target.value) })}
+              />
             </div>
           </div>
+          <button
+            type="button"
+            className={`switch ${profile.musicEnabled !== false ? 'on' : ''}`}
+            aria-label="Toggle background music"
+            aria-pressed={profile.musicEnabled !== false}
+            onClick={() => onMusicToggle(profile.musicEnabled === false)}
+          >
+            <span />
+          </button>
         </div>
-      )}</div>
-        <button
-          type="button"
-          className="primary-button"
-          style={{ background: '#b91c1c', color: '#fff' }}
-          disabled={deleteBusy}
-          onClick={async () => {
-            if (!onDeleteAccount || deleteBusy) return;
-            if (!window.confirm('Permanently delete this Chess Knockz account and associated server data? This cannot be undone.')) return;
-            setDeleteError('');
-            setDeleteBusy(true);
-            try { await onDeleteAccount(); }
-            catch (error) { setDeleteError(error?.message || 'Account deletion failed. Your data has been kept.'); }
-            finally { setDeleteBusy(false); }
-          }}
-        >
-          {deleteBusy ? 'Deleting...' : 'Delete Account'}
-        </button>
+
+        <div className="settings-row">
+          <div className="settings-icon"><Target size={18} /></div>
+          <div>
+            <b>Board theme</b>
+            <small>Current theme: {profile.theme}</small>
+          </div>
+          <button type="button" className="text-button" onClick={onRewards}>
+            Change theme <ChevronRight size={15} />
+          </button>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-icon"><ShieldCheck size={18} /></div>
+          <div>
+            <b>Profile backup</b>
+            <small>Download a JSON backup of your local preferences and practice history</small>
+          </div>
+          <button type="button" className="text-button" onClick={onExport}>
+            Export profile <Download size={15} />
+          </button>
+        </div>
+
+        {onPrivacyOptions && (
+          <div className="settings-row">
+            <div className="settings-icon"><ShieldCheck size={18} /></div>
+            <div>
+              <b>Ad privacy choices</b>
+              <small>Review or change your advertising consent preferences</small>
+            </div>
+            <button type="button" className="text-button" onClick={onPrivacyOptions}>
+              Privacy options <ChevronRight size={15} />
+            </button>
+          </div>
+        )}
+
+        <div className="settings-row">
+          <div className="settings-icon"><Shield size={18} /></div>
+          <div>
+            <b>Open Source Licenses</b>
+            <small>Stockfish 19 Lite (GPLv3), React &amp; Capacitor (MIT), Lichess Puzzles (CC0-1.0)</small>
+          </div>
+          <button type="button" className="text-button" onClick={() => setShowLicenses(true)}>
+            View licenses <ChevronRight size={15} />
+          </button>
+        </div>
+
+        <div className="settings-row">
+          <div>
+            <b>Delete Account</b>
+            <small>Permanently remove your account and saved profile data</small>
+          </div>
+          <button
+            type="button"
+            className="primary-button"
+            style={{ background: '#b91c1c', color: '#fff' }}
+            disabled={deleteBusy}
+            onClick={async () => {
+              if (!onDeleteAccount || deleteBusy) return;
+              if (!window.confirm('Permanently delete this Chess Knockz account and associated server data? This cannot be undone.')) return;
+              setDeleteError('');
+              setDeleteBusy(true);
+              try {
+                await onDeleteAccount();
+              } catch (error) {
+                setDeleteError(error?.message || 'Account deletion failed. Your data has been kept.');
+              } finally {
+                setDeleteBusy(false);
+              }
+            }}
+          >
+            {deleteBusy ? 'Deleting...' : 'Delete Account'}
+          </button>
+        </div>
+
+        {deleteError && (
+          <p role="alert" style={{ color: '#b91c1c', margin: '8px 0 0', fontSize: 13 }}>
+            {deleteError}
+          </p>
+        )}
+      </section>
+
+      <div
+        className="ck-settings-developer-credit"
+        style={{
+          flex: '0 0 auto',
+          margin: '14px 0 8px',
+          padding: '10px 0 6px',
+          textAlign: 'center',
+          color: 'var(--muted, #9ca3af)',
+          fontSize: '10px',
+          lineHeight: 1.4,
+          letterSpacing: '0.04em',
+          fontWeight: 600
+        }}
+      >
+        Developed by <strong style={{ color: 'var(--gold, #c7a45b)', fontWeight: 800 }}>M3 Dimensions</strong>
       </div>
-      {deleteError && <p role="alert" style={{ color: '#b91c1c', margin: '8px 0 0', fontSize: 13 }}>{deleteError}</p>}
-      </section>     <details className="settings-row" style={{ marginTop: 14, display: 'block', cursor: 'pointer' }}>       <summary style={{ fontSize: 13, fontWeight: 600, opacity: 0.75, listStyle: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>         <span>Open-Source Licenses &amp; Third-Party Notices</span>         <span style={{ fontSize: 11, opacity: 0.7 }}>v0.6.0</span>       </summary>       <div style={{ marginTop: 12, fontSize: 12, lineHeight: 1.55, opacity: 0.85, display: 'flex', flexDirection: 'column', gap: 10 }}>         <p style={{ margin: 0 }}>Chess Knockz - Duel Arena uses the following free and open-source software libraries:</p>         <div><b>Stockfish Chess Engine</b> - GPL-3.0<br/><small>https://github.com/official-stockfish/Stockfish</small></div>         <div><b>chess.js</b> - BSD-2-Clause<br/><small>https://github.com/jhlywa/chess.js</small></div>         <div><b>React</b> - MIT License<br/><small>https://react.dev</small></div>         <div><b>Capacitor</b> - MIT License<br/><small>https://capacitorjs.com</small></div>         <div><b>Socket.IO Client</b> - MIT License<br/><small>https://socket.io</small></div>         <div><b>Lucide Icons</b> - ISC License<br/><small>https://lucide.dev</small></div>       </div>     </details>     <OpenSourceLicensesModal open={showLicenses} onClose={() => setShowLicenses(false)} />   </div>; }  export default App;
+      <OpenSourceLicensesModal open={showLicenses} onClose={() => setShowLicenses(false)} />
+    </div>
+  );
+}
+
+export default App;
 
 
 

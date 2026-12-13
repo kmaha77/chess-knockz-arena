@@ -1,31 +1,410 @@
-CHESS KNOCKZ DUEL ARENA - THIRD-PARTY OPEN SOURCE LICENSES
-==========================================================
+CHESS KNOCKZ – DUEL ARENA
+THIRD-PARTY SOFTWARE AND DATA NOTICE
+=====================================
 
-1. Stockfish 19 Lite (Chess Engine)
-   License: GNU General Public License v3.0 (GPLv3)
-   Copyright (C) 2004-2026 The Stockfish developers (see AUTHORS file)
-   Full License Text: https://www.gnu.org/licenses/gpl-3.0.en.html
-   Corresponding Source Code: https://github.com/official-stockfish/Stockfish
-   Note: Stockfish is free software; you can redistribute it and/or modify it
-   under the terms of the GNU General Public License as published by the Free
-   Software Foundation, either version 3 of the License, or (at your option)
-   any later version.
+Audit basis: package-lock.json (lockfileVersion 3), source archive supplied for review.
+Locked dependency package entries: 330
 
-2. React
-   License: MIT License
-   Copyright (c) Meta Platforms, Inc. and affiliates.
-   Permission is hereby granted, free of charge, to any person obtaining a copy
-   of this software and associated documentation files (the "Software"), to deal
-   in the Software without restriction, including without limitation the rights
-   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-   copies of the Software, subject to the MIT License terms.
+1. STOCKFISH.JS 19.0.1 LITE SINGLE-THREADED WEBASSEMBLY
+   Licence: GNU General Public License v3.0 (GPL-3.0).
+   Engine header identifies Stockfish.js 19, Copyright (c) 2026 Chess.com, LLC;
+   based on Stockfish by T. Romstad, M. Costalba, J. Kiiski, G. Linscott and contributors.
+   Lite network acknowledgement in the distributed engine: Chris Bao (sscg13).
+   Corresponding source: https://github.com/nmrugg/stockfish.js/tree/v19.0.1
+   Matching release: https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.1
+   GPL text: https://www.gnu.org/licenses/gpl-3.0.html
+   The source archive must be made available for the exact distributed JS/WASM build;
+   preserve this source pointer with the app and verify it remains available.
+   Distributed file SHA-256:
+     stockfish-19-lite-single.js   ccb130d7ff29408531c47d859a49f91d59d4f482d05a53eb1a3231a4f624c91a
+     stockfish-19-lite-single.wasm  ee4f115bdb2d32cadf96cada104a05b5ec257d7ad6f57582190b49bc71f096de
 
-3. Capacitor & Capacitor Community AdMob
-   License: MIT License
-   Copyright (c) 2017-present Drifty Co. / Ionic & Capacitor Community Contributors.
-   Licensed under the MIT License.
+2. LICHESS OPEN PUZZLE DATABASE
+   Dataset: 25,000 records in public/puzzles/puzzle-bank.json.
+   Source: https://database.lichess.org/lichess_db_puzzle.csv.zst
+   Licence metadata: CC0-1.0.
+   CC0 text: https://creativecommons.org/publicdomain/zero/1.0/
+   The source archive's existing notice and puzzle README incorrectly said 2,000;
+   the included puzzle-bank.json and generator indicate 25,000.
 
-4. Lichess Puzzle Database (2,000 Puzzles)
-   License: CC0 1.0 Universal (Public Domain Dedication)
-   Source: https://database.lichess.org/#puzzles
-   License Text: https://creativecommons.org/publicdomain/zero/1.0/
+3. MAIN DIRECT APPLICATION DEPENDENCIES
+   The principal direct dependencies and lockfile licence identifiers are:
+   - Capacitor: @capacitor/core, @capacitor/android, @capacitor/app,
+     @capacitor/keyboard, @capacitor/cli, @capacitor-community/admob (MIT).
+   - Capacitor Firebase Authentication: @capacitor-firebase/authentication (Apache-2.0).
+   - Firebase JavaScript SDK: firebase (Apache-2.0).
+   - React and React DOM (MIT).
+   - chess.js (BSD-2-Clause); Lucide React (ISC).
+   - Socket.IO and Socket.IO Client (MIT).
+   - Express, pg, Vite and @vitejs/plugin-react (MIT).
+
+   The complete locked dependency inventory follows.
+
+3A. COMPLETE DIRECT AND TRANSITIVE NPM INVENTORY
+   The complete locked package inventory follows. Licence identifiers are taken from
+   package-lock.json. See https://spdx.org/licenses/ for standard licence texts.
+   This list is not a substitute for retaining each upstream package's own LICENSE
+   and NOTICE files, including copyright-holder notices.
+
+   0BSD: 1 package entries — https://spdx.org/licenses/0BSD.html
+   Apache-2.0: 58 package entries — https://spdx.org/licenses/Apache-2.0.html
+   BSD-2-Clause: 1 package entries — https://spdx.org/licenses/BSD-2-Clause.html
+   BSD-3-Clause: 12 package entries — https://spdx.org/licenses/BSD-3-Clause.html
+   BlueOak-1.0.0: 12 package entries — https://spdx.org/licenses/BlueOak-1.0.0.html
+   ISC: 20 package entries — https://spdx.org/licenses/ISC.html
+   MIT: 212 package entries — https://spdx.org/licenses/MIT.html
+   MPL-2.0: 12 package entries — https://spdx.org/licenses/MPL-2.0.html
+   Unlicense: 2 package entries — https://spdx.org/licenses/Unlicense.html
+
+   PACKAGE INVENTORY (name | version | SPDX licence | direct/transitive)
+   @capacitor-community/admob | 8.5.1 | MIT | direct
+   @capacitor-firebase/authentication | 8.6.0 | Apache-2.0 | direct
+   @capacitor/android | 8.6.3 | MIT | direct
+   @capacitor/app | 8.1.2 | MIT | direct
+   @capacitor/cli | 8.6.3 | MIT | direct
+   @capacitor/core | 8.6.3 | MIT | direct
+   @capacitor/keyboard | 8.0.6 | MIT | direct
+   @firebase/ai | 2.16.0 | Apache-2.0 | transitive
+   @firebase/analytics | 0.10.25 | Apache-2.0 | transitive
+   @firebase/analytics-compat | 0.2.31 | Apache-2.0 | transitive
+   @firebase/analytics-types | 0.8.5 | Apache-2.0 | transitive
+   @firebase/app | 0.16.2 | Apache-2.0 | transitive
+   @firebase/app-check | 0.13.1 | Apache-2.0 | transitive
+   @firebase/app-check-compat | 0.4.7 | Apache-2.0 | transitive
+   @firebase/app-check-interop-types | 0.3.5 | Apache-2.0 | transitive
+   @firebase/app-check-types | 0.6.0 | Apache-2.0 | transitive
+   @firebase/app-compat | 0.6.0 | Apache-2.0 | transitive
+   @firebase/app-types | 0.9.6 | Apache-2.0 | transitive
+   @firebase/auth | 1.13.6 | Apache-2.0 | transitive
+   @firebase/auth-compat | 0.6.11 | Apache-2.0 | transitive
+   @firebase/auth-interop-types | 0.2.6 | Apache-2.0 | transitive
+   @firebase/auth-types | 0.13.2 | Apache-2.0 | transitive
+   @firebase/component | 0.7.5 | Apache-2.0 | transitive
+   @firebase/data-connect | 0.7.4 | Apache-2.0 | transitive
+   @firebase/database | 1.1.5 | Apache-2.0 | transitive
+   @firebase/database-compat | 2.1.7 | Apache-2.0 | transitive
+   @firebase/database-types | 1.0.22 | Apache-2.0 | transitive
+   @firebase/firestore | 4.17.2 | Apache-2.0 | transitive
+   @firebase/firestore-compat | 0.4.14 | Apache-2.0 | transitive
+   @firebase/firestore-types | 3.0.5 | Apache-2.0 | transitive
+   @firebase/functions | 0.14.0 | Apache-2.0 | transitive
+   @firebase/functions-compat | 0.6.0 | Apache-2.0 | transitive
+   @firebase/functions-types | 0.6.5 | Apache-2.0 | transitive
+   @firebase/installations | 0.6.24 | Apache-2.0 | transitive
+   @firebase/installations-compat | 0.2.24 | Apache-2.0 | transitive
+   @firebase/installations-types | 0.6.0 | Apache-2.0 | transitive
+   @firebase/logger | 0.6.0 | Apache-2.0 | transitive
+   @firebase/messaging | 0.13.3 | Apache-2.0 | transitive
+   @firebase/messaging-compat | 0.2.30 | Apache-2.0 | transitive
+   @firebase/messaging-interop-types | 0.2.6 | Apache-2.0 | transitive
+   @firebase/performance | 0.7.14 | Apache-2.0 | transitive
+   @firebase/performance-compat | 0.2.27 | Apache-2.0 | transitive
+   @firebase/performance-types | 0.2.5 | Apache-2.0 | transitive
+   @firebase/remote-config | 0.9.2 | Apache-2.0 | transitive
+   @firebase/remote-config-compat | 0.2.29 | Apache-2.0 | transitive
+   @firebase/remote-config-types | 0.6.0 | Apache-2.0 | transitive
+   @firebase/storage | 0.14.5 | Apache-2.0 | transitive
+   @firebase/storage-compat | 0.4.5 | Apache-2.0 | transitive
+   @firebase/storage-types | 0.8.5 | Apache-2.0 | transitive
+   @firebase/util | 1.15.3 | Apache-2.0 | transitive
+   @firebase/webchannel-wrapper | 1.0.7 | Apache-2.0 | transitive
+   @grpc/grpc-js | 1.14.7 | Apache-2.0 | transitive
+   @grpc/grpc-js/@grpc/proto-loader | 0.8.1 | Apache-2.0 | transitive
+   @grpc/proto-loader | 0.7.15 | Apache-2.0 | transitive
+   @ionic/cli-framework-output | 2.2.8 | MIT | transitive
+   @ionic/utils-array | 2.1.6 | MIT | transitive
+   @ionic/utils-fs | 3.1.7 | MIT | transitive
+   @ionic/utils-fs/fs-extra | 9.1.0 | MIT | transitive
+   @ionic/utils-object | 2.1.6 | MIT | transitive
+   @ionic/utils-process | 2.1.12 | MIT | transitive
+   @ionic/utils-stream | 3.1.7 | MIT | transitive
+   @ionic/utils-subprocess | 3.0.1 | MIT | transitive
+   @ionic/utils-terminal | 2.3.5 | MIT | transitive
+   @isaacs/fs-minipass | 4.0.1 | ISC | transitive
+   @isaacs/nonrecursive-glob-match | 1.1.0 | BlueOak-1.0.0 | transitive
+   @js-sdsl/ordered-map | 4.4.2 | MIT | transitive
+   @oxc-project/types | 0.160.0 | MIT | transitive
+   @protobufjs/aspromise | 1.1.2 | BSD-3-Clause | transitive
+   @protobufjs/base64 | 1.1.2 | BSD-3-Clause | transitive
+   @protobufjs/codegen | 2.0.5 | BSD-3-Clause | transitive
+   @protobufjs/eventemitter | 1.1.1 | BSD-3-Clause | transitive
+   @protobufjs/fetch | 1.1.1 | BSD-3-Clause | transitive
+   @protobufjs/float | 1.0.2 | BSD-3-Clause | transitive
+   @protobufjs/path | 1.1.2 | BSD-3-Clause | transitive
+   @protobufjs/pool | 1.1.0 | BSD-3-Clause | transitive
+   @protobufjs/utf8 | 1.1.2 | BSD-3-Clause | transitive
+   @rdlabo/capacitor-docgen | 0.4.1 | MIT | transitive
+   @rdlabo/ionic-theme-utils | 0.1.5 | MIT | transitive
+   @rolldown/binding-android-arm-eabi | 1.3.4 | MIT | transitive
+   @rolldown/binding-android-arm64 | 1.3.4 | MIT | transitive
+   @rolldown/binding-darwin-arm64 | 1.3.4 | MIT | transitive
+   @rolldown/binding-darwin-x64 | 1.3.4 | MIT | transitive
+   @rolldown/binding-freebsd-x64 | 1.3.4 | MIT | transitive
+   @rolldown/binding-linux-arm-gnueabihf | 1.3.4 | MIT | transitive
+   @rolldown/binding-linux-arm64-gnu | 1.3.4 | MIT | transitive
+   @rolldown/binding-linux-arm64-musl | 1.3.4 | MIT | transitive
+   @rolldown/binding-linux-ppc64-gnu | 1.3.4 | MIT | transitive
+   @rolldown/binding-linux-s390x-gnu | 1.3.4 | MIT | transitive
+   @rolldown/binding-linux-x64-gnu | 1.3.4 | MIT | transitive
+   @rolldown/binding-linux-x64-musl | 1.3.4 | MIT | transitive
+   @rolldown/binding-openharmony-arm64 | 1.3.4 | MIT | transitive
+   @rolldown/binding-wasm32-wasi | 1.3.4 | MIT | transitive
+   @rolldown/binding-win32-arm64-msvc | 1.3.4 | MIT | transitive
+   @rolldown/binding-win32-x64-msvc | 1.3.4 | MIT | transitive
+   @rolldown/pluginutils | 1.1.1 | MIT | transitive
+   @socket.io/component-emitter | 3.1.2 | MIT | transitive
+   @types/cors | 2.8.19 | MIT | transitive
+   @types/fs-extra | 8.1.5 | MIT | transitive
+   @types/node | 26.6.11 | MIT | transitive
+   @types/slice-ansi | 4.0.0 | MIT | transitive
+   @types/ws | 8.18.2 | MIT | transitive
+   @vitejs/plugin-react | 6.3.0 | MIT | direct
+   @webview-native-ui/engine | 1.0.11 | MIT | transitive
+   @xmldom/xmldom | 0.9.12 | MIT | transitive
+   accepts | 1.3.8 | MIT | transitive
+   ansi-regex | 5.0.1 | MIT | transitive
+   ansi-styles | 4.3.0 | MIT | transitive
+   array-flatten | 1.1.1 | MIT | transitive
+   astral-regex | 2.0.0 | MIT | transitive
+   at-least-node | 1.0.0 | ISC | transitive
+   balanced-match | 4.0.4 | MIT | transitive
+   base64-js | 1.5.1 | MIT | transitive
+   big-integer | 1.6.52 | Unlicense | transitive
+   body-parser | 1.20.9 | MIT | transitive
+   bplist-creator | 0.1.0 | MIT | transitive
+   bplist-parser | 0.3.1 | MIT | transitive
+   bplist-parser | 0.3.2 | MIT | transitive
+   brace-expansion | 5.1.2 | MIT | transitive
+   buffer-crc32 | 0.2.13 | MIT | transitive
+   bytes | 3.1.2 | MIT | transitive
+   call-bind-apply-helpers | 1.0.2 | MIT | transitive
+   call-bound | 1.0.4 | MIT | transitive
+   chess.js | 1.4.0 | BSD-2-Clause | direct
+   chownr | 3.0.0 | BlueOak-1.0.0 | transitive
+   cliui | 8.0.1 | ISC | transitive
+   color-convert | 2.0.1 | MIT | transitive
+   color-name | 1.1.4 | MIT | transitive
+   colorette | 2.0.20 | MIT | transitive
+   commander | 12.1.0 | MIT | transitive
+   content-disposition | 0.6.0 | MIT | transitive
+   content-type | 1.0.5 | MIT | transitive
+   cookie | 0.7.2 | MIT | transitive
+   cookie-signature | 1.0.7 | MIT | transitive
+   cors | 2.8.6 | MIT | transitive
+   cross-spawn | 7.1.2 | MIT | transitive
+   debug | 2.6.9 | MIT | transitive
+   debug | 2.6.9 | MIT | transitive
+   debug | 2.6.9 | MIT | transitive
+   debug | 2.6.9 | MIT | transitive
+   debug | 4.4.3 | MIT | transitive
+   define-lazy-prop | 2.0.0 | MIT | transitive
+   depd | 2.0.0 | MIT | transitive
+   destroy | 1.2.0 | MIT | transitive
+   detect-libc | 2.1.2 | Apache-2.0 | transitive
+   dunder-proto | 1.0.1 | MIT | transitive
+   ee-first | 1.1.1 | MIT | transitive
+   elementtree | 0.1.7 | Apache-2.0 | transitive
+   emoji-regex | 8.0.0 | MIT | transitive
+   encodeurl | 2.0.3 | MIT | transitive
+   engine.io | 6.6.13 | MIT | transitive
+   engine.io-client | 6.6.8 | MIT | transitive
+   engine.io-parser | 5.2.3 | MIT | transitive
+   env-paths | 2.2.1 | MIT | transitive
+   es-define-property | 1.0.1 | MIT | transitive
+   es-errors | 1.3.0 | MIT | transitive
+   es-object-atoms | 1.1.2 | MIT | transitive
+   escalade | 3.2.0 | MIT | transitive
+   escape-html | 1.0.3 | MIT | transitive
+   etag | 1.8.1 | MIT | transitive
+   express | 4.22.3 | MIT | direct
+   faye-websocket | 0.11.4 | Apache-2.0 | transitive
+   fd-slicer | 1.1.0 | MIT | transitive
+   fdir | 6.5.0 | MIT | transitive
+   finalhandler | 1.3.2 | MIT | transitive
+   firebase | 12.19.0 | Apache-2.0 | direct
+   forwarded | 0.2.0 | MIT | transitive
+   fresh | 0.6.0 | MIT | transitive
+   fs-extra | 11.4.1 | MIT | transitive
+   fsevents | 2.3.3 | MIT | transitive
+   function-bind | 1.1.2 | MIT | transitive
+   get-caller-file | 2.0.5 | ISC | transitive
+   get-intrinsic | 1.3.0 | MIT | transitive
+   get-proto | 1.0.1 | MIT | transitive
+   github-slugger | 1.5.0 | ISC | transitive
+   glob | 14.0.7 | BlueOak-1.0.0 | transitive
+   gopd | 1.2.0 | MIT | transitive
+   graceful-fs | 4.2.12 | BlueOak-1.0.0 | transitive
+   has-symbols | 1.1.0 | MIT | transitive
+   hasown | 2.0.4 | MIT | transitive
+   http-errors | 2.0.1 | MIT | transitive
+   http-parser-js | 0.6.0 | MIT | transitive
+   iconv-lite | 0.4.24 | MIT | transitive
+   idb | 7.1.1 | ISC | transitive
+   inherits | 2.0.4 | ISC | transitive
+   ini | 4.1.3 | ISC | transitive
+   ipaddr.js | 1.9.1 | MIT | transitive
+   is-docker | 2.2.1 | MIT | transitive
+   is-fullwidth-code-point | 3.0.0 | MIT | transitive
+   is-wsl | 2.2.0 | MIT | transitive
+   isexe | 2.0.0 | ISC | transitive
+   jsonfile | 6.2.1 | MIT | transitive
+   kleur | 3.0.3 | MIT | transitive
+   kleur | 4.1.5 | MIT | transitive
+   lightningcss | 1.33.0 | MPL-2.0 | transitive
+   lightningcss-android-arm64 | 1.33.0 | MPL-2.0 | transitive
+   lightningcss-darwin-arm64 | 1.33.0 | MPL-2.0 | transitive
+   lightningcss-darwin-x64 | 1.33.0 | MPL-2.0 | transitive
+   lightningcss-freebsd-x64 | 1.33.0 | MPL-2.0 | transitive
+   lightningcss-linux-arm-gnueabihf | 1.33.0 | MPL-2.0 | transitive
+   lightningcss-linux-arm64-gnu | 1.33.0 | MPL-2.0 | transitive
+   lightningcss-linux-arm64-musl | 1.33.0 | MPL-2.0 | transitive
+   lightningcss-linux-x64-gnu | 1.33.0 | MPL-2.0 | transitive
+   lightningcss-linux-x64-musl | 1.33.0 | MPL-2.0 | transitive
+   lightningcss-win32-arm64-msvc | 1.33.0 | MPL-2.0 | transitive
+   lightningcss-win32-x64-msvc | 1.33.0 | MPL-2.0 | transitive
+   lodash.camelcase | 4.3.0 | MIT | transitive
+   long | 5.3.2 | Apache-2.0 | transitive
+   lru-cache | 11.5.4 | BlueOak-1.0.0 | transitive
+   lucide-react | 1.85.0 | ISC | direct
+   math-intrinsics | 1.1.0 | MIT | transitive
+   media-typer | 0.3.0 | MIT | transitive
+   merge-descriptors | 1.0.3 | MIT | transitive
+   methods | 1.1.2 | MIT | transitive
+   mime | 1.6.0 | MIT | transitive
+   mime-db | 1.52.0 | MIT | transitive
+   mime-types | 2.1.35 | MIT | transitive
+   minimatch | 11.0.10 | BlueOak-1.0.0 | transitive
+   minimist | 1.2.8 | MIT | transitive
+   minipass | 7.1.3 | BlueOak-1.0.0 | transitive
+   minizlib | 3.1.0 | MIT | transitive
+   ms | 2.0.0 | MIT | transitive
+   ms | 2.0.0 | MIT | transitive
+   ms | 2.0.0 | MIT | transitive
+   ms | 2.0.0 | MIT | transitive
+   ms | 2.1.3 | MIT | transitive
+   nanoid | 3.3.20 | MIT | transitive
+   napi-windows-process-start-time | 0.1.0 | MIT | transitive
+   native-run | 2.1.0 | MIT | transitive
+   negotiator | 0.6.3 | MIT | transitive
+   object-assign | 4.1.1 | MIT | transitive
+   object-inspect | 1.14.0 | MIT | transitive
+   on-finished | 2.4.2 | MIT | transitive
+   open | 8.4.2 | MIT | transitive
+   package-json-from-dist | 1.0.1 | BlueOak-1.0.0 | transitive
+   parseurl | 1.3.3 | MIT | transitive
+   path-key | 3.1.1 | MIT | transitive
+   path-scurry | 3.0.3 | BlueOak-1.0.0 | transitive
+   path-to-regexp | 0.1.13 | MIT | transitive
+   pend | 1.2.0 | MIT | transitive
+   pg | 8.23.1 | MIT | direct
+   pg-cloudflare | 1.4.1 | MIT | transitive
+   pg-connection-string | 2.14.1 | MIT | transitive
+   pg-int8 | 1.0.1 | ISC | transitive
+   pg-pool | 3.14.0 | MIT | transitive
+   pg-protocol | 1.16.1 | MIT | transitive
+   pg-types | 2.2.0 | MIT | transitive
+   pgpass | 1.0.5 | MIT | transitive
+   picocolors | 1.1.1 | ISC | transitive
+   picomatch | 4.0.7 | MIT | transitive
+   plist | 3.1.1 | MIT | transitive
+   postcss | 8.5.34 | MIT | transitive
+   postgres-array | 2.0.0 | MIT | transitive
+   postgres-bytea | 1.0.1 | MIT | transitive
+   postgres-date | 1.0.7 | MIT | transitive
+   postgres-interval | 1.2.0 | MIT | transitive
+   prompts | 2.4.2 | MIT | transitive
+   protobufjs | 7.6.6 | BSD-3-Clause | transitive
+   proxy-addr | 2.0.8 | MIT | transitive
+   qs | 6.16.2 | BSD-3-Clause | transitive
+   range-parser | 1.2.1 | MIT | transitive
+   raw-body | 2.5.3 | MIT | transitive
+   re2js | 2.10.0 | MIT | transitive
+   react | 19.3.1 | MIT | direct
+   react-dom | 19.3.1 | MIT | direct
+   readable-stream | 3.6.2 | MIT | transitive
+   require-directory | 2.1.1 | MIT | transitive
+   rimraf | 6.1.4 | BlueOak-1.0.0 | transitive
+   rolldown | 1.3.4 | MIT | transitive
+   safe-buffer | 5.2.1 | MIT | transitive
+   safer-buffer | 2.1.2 | MIT | transitive
+   sax | 1.1.4 | ISC | transitive
+   scheduler | 0.28.0 | MIT | transitive
+   semver | 7.8.6 | ISC | transitive
+   send | 0.19.2 | MIT | transitive
+   serve-static | 1.16.3 | MIT | transitive
+   setprototypeof | 1.2.0 | ISC | transitive
+   shebang-command | 2.0.0 | MIT | transitive
+   shebang-regex | 3.0.0 | MIT | transitive
+   side-channel | 1.1.1 | MIT | transitive
+   side-channel-list | 1.0.1 | MIT | transitive
+   side-channel-map | 1.0.1 | MIT | transitive
+   side-channel-weakmap | 1.0.2 | MIT | transitive
+   signal-exit | 3.0.7 | ISC | transitive
+   simple-plist | 1.3.1 | MIT | transitive
+   sisteransi | 1.0.5 | MIT | transitive
+   slice-ansi | 4.0.0 | MIT | transitive
+   socket.io | 4.8.4 | MIT | direct
+   socket.io-adapter | 2.5.9 | MIT | transitive
+   socket.io-client | 4.8.4 | MIT | direct
+   socket.io-parser | 4.2.7 | MIT | transitive
+   source-map-js | 1.3.0 | BSD-3-Clause | transitive
+   split2 | 4.2.0 | ISC | transitive
+   statuses | 2.0.2 | MIT | transitive
+   stream-buffers | 2.2.0 | Unlicense | transitive
+   string-width | 4.2.3 | MIT | transitive
+   string_decoder | 1.4.0 | MIT | transitive
+   strip-ansi | 6.0.1 | MIT | transitive
+   tar | 7.5.24 | BlueOak-1.0.0 | transitive
+   through2 | 4.0.2 | MIT | transitive
+   tinyglobby | 0.2.17 | MIT | transitive
+   toidentifier | 1.0.1 | MIT | transitive
+   tree-kill | 1.2.2 | MIT | transitive
+   tslib | 2.9.1 | 0BSD | transitive
+   type-is | 1.6.18 | MIT | transitive
+   typescript | 4.2.4 | Apache-2.0 | transitive
+   undici-types | 8.9.0 | MIT | transitive
+   universalify | 2.0.1 | MIT | transitive
+   unpipe | 1.0.0 | MIT | transitive
+   untildify | 4.0.0 | MIT | transitive
+   util-deprecate | 1.0.2 | MIT | transitive
+   utils-merge | 1.0.1 | MIT | transitive
+   vary | 1.1.2 | MIT | transitive
+   vite | 8.4.0 | MIT | direct
+   web-vitals | 4.2.4 | Apache-2.0 | transitive
+   websocket-driver | 0.8.2 | Apache-2.0 | transitive
+   websocket-extensions | 0.3.0 | Apache-2.0 | transitive
+   which | 2.0.2 | ISC | transitive
+   wrap-ansi | 7.0.0 | MIT | transitive
+   ws | 8.23.1 | MIT | transitive
+   xcode | 4.0.0 | Apache-2.0 | transitive
+   xml2js | 0.6.2 | MIT | transitive
+   xmlbuilder | 11.0.1 | MIT | transitive
+   xmlbuilder | 15.1.1 | MIT | transitive
+   xmlhttprequest-ssl | 2.1.2 | MIT | transitive [lockfile licence field absent; upstream README identifies MIT]
+   xtend | 4.0.2 | MIT | transitive
+   y18n | 5.0.8 | ISC | transitive
+   yallist | 5.0.0 | BlueOak-1.0.0 | transitive
+   yargs | 17.7.3 | MIT | transitive
+   yargs-parser | 21.1.1 | ISC | transitive
+   yauzl | 2.10.0 | MIT | transitive
+
+4. IMPORTANT LICENCE NOTES
+   - MIT, ISC, BSD, Apache-2.0, 0BSD, BlueOak-1.0.0 and Unlicense generally permit
+     commercial use subject to their respective notice/condition requirements.
+   - MPL-2.0 permits commercial use; modifications to MPL-covered files distributed
+     to others must comply with its file-level source disclosure requirements.
+   - GPL-3.0 permits commercial distribution but imposes corresponding-source and
+     other conditions on the covered Stockfish engine. Do not assume the entire app
+     is or is not a combined GPL work without a legal analysis of the integration.
+   - CC0-1.0 applies to the Lichess puzzle data identified in the JSON metadata;
+     it does not license unrelated images, sounds, fonts or app artwork.
+
+5. AUDIT LIMITATIONS
+   - The archive did not include node_modules, so individual upstream LICENSE/NOTICE
+     files could not be copied verbatim into this notice.
+   - Android Gradle/Maven transitive dependencies were not fully resolved from a
+     Gradle dependency report; this npm inventory is not a complete native Android SBOM.
+   - Asset provenance is not present in the submitted source archive.
+   - Re-run the dependency inventory whenever package-lock.json or Android dependencies change.
+
+Generated from the supplied source archive. Not legal advice.
