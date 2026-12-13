@@ -7864,3 +7864,35 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
   white-space: nowrap !important;
 }
 /* === END FINAL CLEAN FIXED SETTINGS & UNCOLLAPSED THEME BUTTONS === */
+/* === PREVENT WHITE BLANK COLLAPSE & KEEP THEME BUTTONS FULL === */
+.app-shell,
+.page-content,
+.settings-list,
+.settings-row {
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+
+.settings-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  flex-wrap: nowrap !important;
+}
+
+.settings-row > div:first-child {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+
+.settings-row button,
+.theme-toggle button,
+.theme-switcher button,
+.theme-pills button,
+.segmented-control button {
+  flex: 0 0 auto !important;
+  min-width: 78px !important;
+  white-space: nowrap !important;
+}
+/* === END PREVENT WHITE BLANK COLLAPSE & KEEP THEME BUTTONS FULL === */

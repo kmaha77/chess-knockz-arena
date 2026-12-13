@@ -7,46 +7,26 @@ createRoot(document.getElementById('root')).render(
   <React.StrictMode><App /></React.StrictMode>
 );
 
-/* === SAFE LICENSE POPUP & FIXED SETTINGS GUARD === */
-(function installSafeLicenseModalAndFixedSettings() {
-  if (typeof window === "undefined" || typeof document === "undefined") return;
-  if (window.__ckSafeLicenseGuardInstalled) return;
-  window.__ckSafeLicenseGuardInstalled = true;
 
-  function ensureLicenseModal() {
-    let backdrop = document.getElementById("ck-license-modal-backdrop");
+/* === SAFE LICENSE POPUP & FIXED SETTINGS GUARD === */
+(function installCleanLicensePopupOnly() {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  if (window.__ckCleanLicensePopupInstalled) return;
+  window.__ckCleanLicensePopupInstalled = true;
+
+  function getOrCreateModal() {
+    var backdrop = document.getElementById("ck-license-modal-backdrop");
     if (backdrop) return backdrop;
 
     backdrop = document.createElement("div");
     backdrop.id = "ck-license-modal-backdrop";
-    backdrop.style.cssText = [
-      "position:fixed",
-      "inset:0",
-      "z-index:99999",
-      "display:none",
-      "align-items:center",
-      "justify-content:center",
-      "padding:16px",
-      "background:rgba(8,15,28,0.65)",
-      "backdrop-filter:blur(4px)"
-    ].join(";");
+    backdrop.style.cssText =
+      "position:fixed;inset:0;z-index:99999;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(8,15,28,0.65);backdrop-filter:blur(4px);";
 
-    const win = document.createElement("div");
+    var win = document.createElement("div");
     win.id = "ck-license-modal-window";
-    win.style.cssText = [
-      "width:100%",
-      "max-width:430px",
-      "max-height:58dvh",
-      "overflow-y:auto",
-      "-webkit-overflow-scrolling:touch",
-      "border-radius:16px",
-      "padding:16px",
-      "background:#f6f3ec",
-      "color:#162133",
-      "box-shadow:0 18px 42px rgba(0,0,0,0.35)",
-      "font-size:12px",
-      "line-height:1.55"
-    ].join(";");
+    win.style.cssText =
+      "width:100%;max-width:430px;max-height:58dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;border-radius:16px;padding:16px;background:#f6f3ec;color:#162133;box-shadow:0 18px 42px rgba(0,0,0,0.35);font-size:12px;line-height:1.55;";
 
     win.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">' +
@@ -70,67 +50,35 @@ createRoot(document.getElementById('root')).render(
     });
 
     document.addEventListener("click", function (ev) {
-      if (ev.target && ev.target.id === "ck-license-modal-close") {
+      if (!ev.target) return;
+      if (ev.target.id === "ck-license-modal-close") {
         ev.preventDefault();
         backdrop.style.display = "none";
         return;
       }
 
-      const candidate = ev.target && ev.target.closest
-        ? ev.target.closest("button, a, [role='button'], .settings-row, div")
-        : null;
-      if (!candidate) return;
-
-      const text = (candidate.innerText || candidate.textContent || "").trim().toLowerCase();
-      if (
-        text.includes("view licenses") ||
-        (text.includes("open source licenses") && text.length < 180) ||
-        (text.includes("open-source licenses") && text.length < 180)
-      ) {
+      var el = ev.target.closest ? ev.target.closest("button, a, [role='button'], .settings-row") : ev.target;
+      if (!el) return;
+      var txt = (el.innerText || el.textContent || "").toLowerCase();
+      if (txt.includes("view licenses") || txt.includes("open source licenses") || txt.includes("open-source licenses")) {
         ev.preventDefault();
         ev.stopPropagation();
-        const isDark = !document.querySelector(".app-shell.light");
+        var isDark = !document.querySelector(".app-shell.light");
         win.style.background = isDark ? "#13213a" : "#f6f3ec";
         win.style.color = isDark ? "#eef3fb" : "#162133";
         backdrop.style.display = "flex";
       }
     }, true);
 
-    document.body.appendChild(backdrop);
+    (document.body || document.documentElement).appendChild(backdrop);
     backdrop.appendChild(win);
     return backdrop;
   }
 
-  function hideInlineLicenseBlock() {
-    document.querySelectorAll("h2, h3, h4, div, section, p").forEach(function (el) {
-      if (el.closest("#ck-license-modal-backdrop")) return;
-      const t = (el.textContent || "").trim();
-      if (
-        (t.startsWith("Open-Source Licenses & Third-Party Notices") ||
-         t.startsWith("Open Source Licenses & Third-Party Notices")) &&
-        t.length < 600 &&
-        el.children.length <= 4
-      ) {
-        const container = el.closest("section, article, .card, .settings-card, .license-section") || el;
-        container.style.display = "none";
-      }
-    });
-  }
-
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () {
-      ensureLicenseModal();
-      hideInlineLicenseBlock();
-    });
+    document.addEventListener("DOMContentLoaded", getOrCreateModal, { once: true });
   } else {
-    ensureLicenseModal();
-    hideInlineLicenseBlock();
+    getOrCreateModal();
   }
-
-  const obs = new MutationObserver(function () {
-    ensureLicenseModal();
-    hideInlineLicenseBlock();
-  });
-  obs.observe(document.documentElement, { childList: true, subtree: true });
 })();
 /* === END SAFE LICENSE POPUP & FIXED SETTINGS GUARD === */
