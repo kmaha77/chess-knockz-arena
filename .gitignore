@@ -12,3 +12,5 @@ android/app/chessknockz-release.jks
 android/app/key.properties
 
 android/app/release/
+/data/lichess_db_puzzle.csv.zst
+/data/lichess_db_puzzle.csv.zst.part
