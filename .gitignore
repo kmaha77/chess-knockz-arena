@@ -51,3 +51,8 @@ android/app/release/
 /ChessKnockz_Royal_Themes_style.css
 /src/App.jsx.admob-backup-20261209-221633
 /src/admob.js.v9-admob-import-backup
+
+# Archived duplicate and obsolete Android development files
+/android/_rankings_fix/
+/android/index.js
+/public/public/
