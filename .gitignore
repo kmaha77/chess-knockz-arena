@@ -35,3 +35,19 @@ android/app/release/
 /src_only_bundle.txt
 /ui-layout-audit.txt
 /rankings-source-inspection.txt
+
+# Local development backups and generated inspection files
+/patch-backups/
+/src/AcademyBackup*
+/_traffic_patch/
+/_robust_fix/
+/_rankings_fix/
+/ChessKnockz_Academy_V13_Clean_Practice_Layout/
+/.firebase/
+/reports/puzzle-validation-report.json
+/style.css
+/LearnAcademy.jsx
+/LearnAcademyEnhancements.css
+/ChessKnockz_Royal_Themes_style.css
+/src/App.jsx.admob-backup-20261209-221633
+/src/admob.js.v9-admob-import-backup
