@@ -7582,247 +7582,9 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
   mask-composite: intersect;
 }
 /* === END CHESS KNOCKZ HOME LOGO, KNIGHTS & EXIT BANNER SMOOTH FIX === */
-/* === TOPBAR HEADER FADE & FIXED COMPACT SETTINGS === */
-/* 1. Fade out & blend bottom line/edge of topbar (Profile / Leaderboard / Settings header) */
-.topbar {
-  border-bottom: 0 !important;
-  box-shadow: 0 8px 16px -8px rgba(20, 32, 54, 0.08) !important;
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 80%, rgba(0, 0, 0, 0.3) 94%, transparent 100%) !important;
-  mask-image: linear-gradient(180deg, #000 0%, #000 80%, rgba(0, 0, 0, 0.3) 94%, transparent 100%) !important;
-}
 
-.topbar::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -8px;
-  height: 12px;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(238, 241, 246, 0.72) 0%, rgba(238, 241, 246, 0) 100%);
-}
 
-.app-shell:not(.light) .topbar::after {
-  background: linear-gradient(180deg, rgba(11, 20, 37, 0.72) 0%, rgba(11, 20, 37, 0) 100%);
-}
 
-/* 2. Fixed compact layout for Settings menu so it fits without scrolling */
-.settings-list {
-  display: grid !important;
-  gap: 5px !important;
-}
-
-.settings-row {
-  padding: 6px 10px !important;
-  min-height: 0 !important;
-  gap: 8px !important;
-  border-radius: 10px !important;
-}
-
-.settings-row > div b {
-  font-size: 11px !important;
-  line-height: 1.2 !important;
-}
-
-.settings-row > div small {
-  font-size: 8.5px !important;
-  line-height: 1.2 !important;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.settings-icon {
-  width: 28px !important;
-  height: 28px !important;
-  border-radius: 8px !important;
-  flex: none !important;
-}
-
-.settings-list .primary-button,
-.settings-list .secondary-button,
-.settings-list .text-button {
-  min-height: 28px !important;
-  padding: 4px 10px !important;
-  font-size: 9px !important;
-}
-
-@media (max-width: 768px) {
-  .page-content:has(.settings-list) {
-    padding-top: 8px !important;
-    padding-bottom: 6px !important;
-    max-height: calc(100dvh - 132px) !important;
-    overflow: hidden !important;
-  }
-
-  .page-content:has(.settings-list) .page-intro {
-    margin-bottom: 6px !important;
-  }
-
-  .page-content:has(.settings-list) .page-intro h1 {
-    font-size: 19px !important;
-    margin: 2px 0 2px !important;
-  }
-
-  .page-content:has(.settings-list) .page-intro p {
-    font-size: 9px !important;
-    line-height: 1.25 !important;
-  }
-
-  .settings-list {
-    gap: 4px !important;
-  }
-
-  .settings-row {
-    padding: 5px 8px !important;
-  }
-}
-/* === END TOPBAR HEADER FADE & FIXED COMPACT SETTINGS === */
-/* === SCROLLABLE OPEN SOURCE LICENSES & FIX DELETE ACCOUNT MERGE === */
-/* 1. Allow full page/section scrolling for Settings + scrollable Open Source Licenses box */
-.page-content:has(.settings-list) {
-  max-height: none !important;
-  overflow-y: auto !important;
-  -webkit-overflow-scrolling: touch !important;
-  padding-bottom: 96px !important;
-}
-
-.settings-list {
-  overflow: visible !important;
-}
-
-.settings-row {
-  overflow: visible !important;
-  height: auto !important;
-  align-items: center !important;
-}
-
-.settings-row > div {
-  min-width: 0 !important;
-  flex: 1 1 auto !important;
-}
-
-.settings-row > div b {
-  display: block !important;
-  white-space: normal !important;
-  word-break: break-word !important;
-  overflow: visible !important;
-}
-
-.settings-row > div small {
-  display: block !important;
-  white-space: normal !important;
-  word-break: break-word !important;
-  overflow: visible !important;
-  -webkit-line-clamp: unset !important;
-  margin-top: 3px !important;
-}
-
-/* Make Open-Source Licenses & Third-Party Notices container scrollable so full text can be read */
-[class*="license"],
-[id*="license"],
-.settings-licenses,
-.licenses-card,
-.licenses-box {
-  max-height: 210px !important;
-  overflow-y: auto !important;
-  -webkit-overflow-scrolling: touch !important;
-  padding-right: 8px !important;
-}
-
-/* 2. Prevent "Delete Account" heading from colliding or merging with "Permanently remove..." subtext */
-.settings-row:has([class*="danger"]),
-.settings-row.danger,
-.settings-row.delete-account {
-  display: flex !important;
-  flex-wrap: wrap !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  gap: 8px !important;
-}
-
-.settings-row > div b:has(+ small),
-.settings-row > div > b {
-  margin-bottom: 3px !important;
-}
-/* === END SCROLLABLE OPEN SOURCE LICENSES & FIX DELETE ACCOUNT MERGE === */
-/* === FIX THEME BUTTONS, FIXED SETTINGS & SCROLLABLE LICENSE POPUP === */
-/* Keep Application theme (Midnight / Porcelain) buttons uncollapsed, balanced, and non-overlapping */
-.settings-row:has([class*="theme"]),
-.theme-toggle,
-.theme-switcher,
-.theme-pills,
-.segmented-control {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 6px !important;
-  flex-shrink: 0 !important;
-  min-width: max-content !important;
-}
-
-.settings-row button,
-.theme-toggle button,
-.theme-switcher button,
-.segmented-control button {
-  flex: 0 0 auto !important;
-  white-space: nowrap !important;
-  min-width: 78px !important;
-  padding: 6px 10px !important;
-  border-radius: 10px !important;
-  overflow: visible !important;
-}
-
-/* Keep Settings page in a clean fixed layout */
-.page-content:has(.settings-list) {
-  max-height: calc(100dvh - 128px) !important;
-  overflow: hidden !important;
-  padding-bottom: 12px !important;
-}
-
-.settings-list {
-  display: grid !important;
-  gap: 5px !important;
-  overflow: hidden !important;
-}
-
-.settings-row {
-  padding: 6px 10px !important;
-  min-height: 0 !important;
-  gap: 8px !important;
-  border-radius: 10px !important;
-}
-
-/* Scrollable pop-up window when Open Source Licenses is clicked */
-.ck-license-popup-backdrop {
-  position: fixed !important;
-  inset: 0 !important;
-  z-index: 9999 !important;
-  background: rgba(8, 15, 28, 0.65) !important;
-  backdrop-filter: blur(4px) !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  padding: 16px !important;
-}
-
-.ck-license-popup-window {
-  width: 100% !important;
-  max-width: 440px !important;
-  max-height: 62dvh !important;
-  overflow-y: auto !important;
-  -webkit-overflow-scrolling: touch !important;
-  border-radius: 16px !important;
-  padding: 16px !important;
-  background: #f6f3ec !important;
-  color: #162133 !important;
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.35) !important;
-}
-
-.app-shell:not(.light) .ck-license-popup-window {
-  background: #13213a !important;
-  color: #eef3fb !important;
-}
-/* === END FIX THEME BUTTONS, FIXED SETTINGS & SCROLLABLE LICENSE POPUP === */
 /* === KEEP MIDNIGHT & PORCELAIN BUTTONS UNCOLLAPSED === */
 .settings-row button,
 .theme-toggle button,
@@ -7834,37 +7596,9 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
   white-space: nowrap !important;
 }
 /* === END KEEP MIDNIGHT & PORCELAIN BUTTONS UNCOLLAPSED === */
-/* === FINAL CLEAN FIXED SETTINGS & UNCOLLAPSED THEME BUTTONS === */
-.page-content:has(.settings-list) {
-  max-height: calc(100dvh - 128px) !important;
-  overflow: hidden !important;
-  padding-bottom: 12px !important;
-}
 
-.settings-list {
-  display: grid !important;
-  gap: 5px !important;
-  overflow: hidden !important;
-}
 
-.settings-row {
-  padding: 6px 10px !important;
-  min-height: 0 !important;
-  gap: 8px !important;
-  border-radius: 10px !important;
-}
-
-.settings-row button,
-.theme-toggle button,
-.theme-switcher button,
-.theme-pills button,
-.segmented-control button {
-  min-width: 74px !important;
-  flex: 0 0 auto !important;
-  white-space: nowrap !important;
-}
-/* === END FINAL CLEAN FIXED SETTINGS & UNCOLLAPSED THEME BUTTONS === */
-/* === PREVENT WHITE BLANK COLLAPSE & KEEP THEME BUTTONS FULL === */
+/* === CLEAN FIXED SETTINGS, UNCOLLAPSED THEME BUTTONS & LICENSE POPUP === */
 .app-shell,
 .page-content,
 .settings-list,
@@ -7873,17 +7607,37 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
   opacity: 1 !important;
 }
 
+.settings-list {
+  display: grid !important;
+  gap: 5px !important;
+}
+
 .settings-row {
+  padding: 6px 10px !important;
+  min-height: 0 !important;
+  gap: 8px !important;
+  border-radius: 10px !important;
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
-  gap: 8px !important;
-  flex-wrap: nowrap !important;
 }
 
-.settings-row > div:first-child {
+.settings-row > div {
   min-width: 0 !important;
   flex: 1 1 auto !important;
+}
+
+.settings-row > div b {
+  display: block !important;
+  font-size: 11px !important;
+  line-height: 1.2 !important;
+}
+
+.settings-row > div small {
+  display: block !important;
+  font-size: 8.5px !important;
+  line-height: 1.25 !important;
+  margin-top: 2px !important;
 }
 
 .settings-row button,
@@ -7892,7 +7646,33 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
 .theme-pills button,
 .segmented-control button {
   flex: 0 0 auto !important;
-  min-width: 78px !important;
+  min-width: 76px !important;
   white-space: nowrap !important;
 }
-/* === END PREVENT WHITE BLANK COLLAPSE & KEEP THEME BUTTONS FULL === */
+
+#ck-license-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(8, 15, 28, 0.65);
+}
+
+#ck-license-box {
+  width: 100%;
+  max-width: 420px;
+  max-height: 55dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 14px;
+  padding: 14px;
+  background: #f6f3ec;
+  color: #162133;
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+}
+/* === END CLEAN FIXED SETTINGS, UNCOLLAPSED THEME BUTTONS & LICENSE POPUP === */

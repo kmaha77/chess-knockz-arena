@@ -82,3 +82,73 @@ createRoot(document.getElementById('root')).render(
   }
 })();
 /* === END SAFE LICENSE POPUP & FIXED SETTINGS GUARD === */
+/* === CLICK-ONLY LICENSE POPUP === */
+(function setupClickOnlyLicensePopup() {
+  if (typeof document === "undefined" || window.__ckClickLicenseReady) return;
+  window.__ckClickLicenseReady = true;
+
+  function openModal() {
+    var backdrop = document.getElementById("ck-license-backdrop");
+    if (!backdrop) {
+      backdrop = document.createElement("div");
+      backdrop.id = "ck-license-backdrop";
+
+      var box = document.createElement("div");
+      box.id = "ck-license-box";
+
+      var head = document.createElement("div");
+      head.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;";
+
+      var title = document.createElement("strong");
+      title.textContent = "Open-Source Licenses & Third-Party Notices";
+      title.style.fontSize = "13px";
+
+      var closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.textContent = "Close";
+      closeBtn.style.cssText = "padding:4px 10px;border-radius:8px;border:1px solid #999;background:#fff;color:#111;font-size:11px;";
+      closeBtn.onclick = function () { backdrop.style.display = "none"; };
+
+      head.appendChild(title);
+      head.appendChild(closeBtn);
+
+      var body = document.createElement("div");
+      body.innerHTML =
+        "<p><strong>Chess Knockz - Duel Arena</strong> uses open-source libraries:</p>" +
+        "<p><strong>Stockfish Chess Engine</strong> - GPL-3.0<br/>https://github.com/official-stockfish/Stockfish</p>" +
+        "<p><strong>chess.js</strong> - BSD-2-Clause<br/>https://github.com/jhlywa/chess.js</p>" +
+        "<p><strong>React</strong> - MIT License<br/>https://react.dev</p>" +
+        "<p><strong>Capacitor</strong> - MIT License<br/>https://capacitorjs.com</p>" +
+        "<p><strong>Socket.IO Client</strong> - MIT License<br/>https://socket.io</p>" +
+        "<p><strong>Lucide Icons</strong> - ISC License<br/>https://lucide.dev</p>";
+
+      box.appendChild(head);
+      box.appendChild(body);
+      backdrop.appendChild(box);
+      backdrop.onclick = function (ev) {
+        if (ev.target === backdrop) backdrop.style.display = "none";
+      };
+      document.body.appendChild(backdrop);
+    }
+
+    var isDark = !document.querySelector(".app-shell.light");
+    var boxEl = document.getElementById("ck-license-box");
+    if (boxEl) {
+      boxEl.style.background = isDark ? "#13213a" : "#f6f3ec";
+      boxEl.style.color = isDark ? "#eef3fb" : "#162133";
+    }
+    backdrop.style.display = "flex";
+  }
+
+  document.addEventListener("click", function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest("button, a, [role='button'], .settings-row") : null;
+    if (!el) return;
+    var txt = (el.innerText || el.textContent || "").toLowerCase();
+    if (txt.includes("view licenses") || (txt.includes("open source licenses") && txt.length < 160)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openModal();
+    }
+  }, true);
+})();
+/* === END CLICK-ONLY LICENSE POPUP === */
