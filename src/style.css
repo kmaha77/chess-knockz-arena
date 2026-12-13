@@ -7823,3 +7823,14 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
   color: #eef3fb !important;
 }
 /* === END FIX THEME BUTTONS, FIXED SETTINGS & SCROLLABLE LICENSE POPUP === */
+/* === KEEP MIDNIGHT & PORCELAIN BUTTONS UNCOLLAPSED === */
+.settings-row button,
+.theme-toggle button,
+.theme-switcher button,
+.theme-pills button,
+.segmented-control button {
+  min-width: 74px !important;
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+}
+/* === END KEEP MIDNIGHT & PORCELAIN BUTTONS UNCOLLAPSED === */
