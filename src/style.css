@@ -7746,3 +7746,80 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
   margin-bottom: 3px !important;
 }
 /* === END SCROLLABLE OPEN SOURCE LICENSES & FIX DELETE ACCOUNT MERGE === */
+/* === FIX THEME BUTTONS, FIXED SETTINGS & SCROLLABLE LICENSE POPUP === */
+/* Keep Application theme (Midnight / Porcelain) buttons uncollapsed, balanced, and non-overlapping */
+.settings-row:has([class*="theme"]),
+.theme-toggle,
+.theme-switcher,
+.theme-pills,
+.segmented-control {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex-shrink: 0 !important;
+  min-width: max-content !important;
+}
+
+.settings-row button,
+.theme-toggle button,
+.theme-switcher button,
+.segmented-control button {
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+  min-width: 78px !important;
+  padding: 6px 10px !important;
+  border-radius: 10px !important;
+  overflow: visible !important;
+}
+
+/* Keep Settings page in a clean fixed layout */
+.page-content:has(.settings-list) {
+  max-height: calc(100dvh - 128px) !important;
+  overflow: hidden !important;
+  padding-bottom: 12px !important;
+}
+
+.settings-list {
+  display: grid !important;
+  gap: 5px !important;
+  overflow: hidden !important;
+}
+
+.settings-row {
+  padding: 6px 10px !important;
+  min-height: 0 !important;
+  gap: 8px !important;
+  border-radius: 10px !important;
+}
+
+/* Scrollable pop-up window when Open Source Licenses is clicked */
+.ck-license-popup-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9999 !important;
+  background: rgba(8, 15, 28, 0.65) !important;
+  backdrop-filter: blur(4px) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 16px !important;
+}
+
+.ck-license-popup-window {
+  width: 100% !important;
+  max-width: 440px !important;
+  max-height: 62dvh !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  border-radius: 16px !important;
+  padding: 16px !important;
+  background: #f6f3ec !important;
+  color: #162133 !important;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.35) !important;
+}
+
+.app-shell:not(.light) .ck-license-popup-window {
+  background: #13213a !important;
+  color: #eef3fb !important;
+}
+/* === END FIX THEME BUTTONS, FIXED SETTINGS & SCROLLABLE LICENSE POPUP === */
