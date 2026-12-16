@@ -54,6 +54,12 @@ const SNAPSHOT_INTERVAL_PLIES = 12;
 // The 250 ms maintenance loop must checkpoint at most once per 30-second period.
 let lastPeriodicSaveAt = Date.now();
 let shuttingDown = false;
+// Render starts the replacement instance before sending SIGTERM to the old one.
+// Keep health checks responsive while the replacement waits for the old DB lock.
+let serviceReady = false;
+let startupPromise = null;
+const STARTUP_LOCK_RETRY_MS = 1_000;
+const STARTUP_LOCK_WAIT_MS = 180_000;
 let storageMode = process.env.DATABASE_URL ? 'postgres-jsonb-single-instance' : 'persistent-json-single-instance';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 90;
 const RECONNECT_GRACE_MS = 90_000;
@@ -167,8 +173,10 @@ async function connectDatabase() {
     await client.connect();
     const lock = await client.query('SELECT pg_try_advisory_lock($1::bigint) AS locked', [DATABASE_LOCK_ID]);
     if (!lock.rows[0]?.locked) {
-      await client.end();
-      throw new Error('Another Chess Knockz multiplayer server already holds the database lock. Run exactly one server instance until the room/queue state is migrated to shared transactional services.');
+      await client.end().catch(() => {});
+      const error = new Error('Another Chess Knockz multiplayer server still holds the PostgreSQL advisory lock.');
+      error.code = 'DATABASE_LOCK_BUSY';
+      throw error;
     }
     try {
       await client.query(`CREATE TABLE IF NOT EXISTS public.chess_knockz_state (
@@ -1504,8 +1512,22 @@ app.use((request, response, next) => {
   next();
 });
 
-app.get('/health', (_request, response) => response.json({
-  ok: true, service: 'Chess Knockz multiplayer service', version: '0.6.1',
+// Only the liveness endpoint is available while this instance is taking over.
+// Render needs a bound, healthy listener before it will retire the old instance;
+// all game/auth endpoints remain closed until PostgreSQL and state recovery finish.
+app.use((request, response, next) => {
+  if (request.path === '/health' || request.method === 'OPTIONS') return next();
+  if (!serviceReady) {
+    response.setHeader('Retry-After', '2');
+    return response.status(503).json({ error: 'Chess Knockz is starting up. Please retry shortly.' });
+  }
+  next();
+});
+
+app.get('/health', (_request, response) => response.status(200).json({
+  ok: true, ready: serviceReady,
+  startupState: serviceReady ? 'ready' : shuttingDown ? 'stopping' : 'starting',
+  service: 'Chess Knockz multiplayer service', version: '0.6.1',
   storage: storageMode, activeRooms: [...rooms.values()].filter(room => !room.ended).length,
   queuedPlayers: matchmakingQueue.size, connectedPlayers: connectedPlayers.size
 }));
@@ -1936,6 +1958,7 @@ const io = new Server(httpServer, {
   connectionStateRecovery: { maxDisconnectionDuration: RECONNECT_GRACE_MS, skipMiddlewares: false }
 });
 io.use((socket, next) => {
+  if (!serviceReady) return next(new Error('Chess Knockz is starting up. Please reconnect shortly.'));
   const playerId = verifyToken(socket.handshake.auth?.token);
   if (!playerId || deletingPlayerIds.has(playerId)) return next(new Error('Unauthorized or deleting player session.'));
   socket.data.playerId = playerId;
@@ -2479,7 +2502,7 @@ io.on('connection', socket => {
 // One-second authoritative clock broadcasts and disconnect-grace adjudication.
 let maintenanceRunning = false;
 const maintenanceTimer = setInterval(async () => {
-  if (maintenanceRunning || shuttingDown) return;
+  if (!serviceReady || maintenanceRunning || shuttingDown) return;
   maintenanceRunning = true;
   try {
   const now = Date.now();
@@ -2561,47 +2584,106 @@ const maintenanceTimer = setInterval(async () => {
   }
 }, 250);
 
+async function loadStoreWithLockRetry() {
+  const deadline = Date.now() + STARTUP_LOCK_WAIT_MS;
+  let attempts = 0;
+  while (!shuttingDown) {
+    try {
+      await loadStore();
+      return;
+    } catch (error) {
+      if (error?.code !== 'DATABASE_LOCK_BUSY') throw error;
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting ${STARTUP_LOCK_WAIT_MS} ms for the previous Chess Knockz instance to release its PostgreSQL lock.`);
+      }
+      attempts += 1;
+      if (attempts === 1 || attempts % 10 === 0) {
+        console.warn(`PostgreSQL advisory lock is still held by the previous instance; retry ${attempts} in ${STARTUP_LOCK_RETRY_MS} ms.`);
+      }
+      await wait(STARTUP_LOCK_RETRY_MS);
+    }
+  }
+  throw new Error('Startup cancelled because this instance received a shutdown signal before becoming ready.');
+}
+
 async function start() {
-  await loadStore();
   const port = Number(process.env.PORT || 3001);
-  httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`Chess Knockz multiplayer service v0.6.1 listening on ${port}`);
-    console.log(`Persistence: ${storageMode}${databaseClient ? ' (database lock held; one instance only)' : ` (${storeFile})`}`);
+  await new Promise((resolveListen, rejectListen) => {
+    const onError = error => {
+      httpServer.off('listening', onListening);
+      rejectListen(error);
+    };
+    const onListening = () => {
+      httpServer.off('error', onError);
+      resolveListen();
+    };
+    httpServer.once('error', onError);
+    httpServer.once('listening', onListening);
+    httpServer.listen(port, '0.0.0.0');
   });
+
+  console.log(`Chess Knockz multiplayer service v0.6.1 HTTP listener active on ${port}; storage startup is pending.`);
+  console.log('Waiting for PostgreSQL ownership and durable state recovery before enabling game traffic.');
+  startupPromise = loadStoreWithLockRetry();
+  try {
+    await startupPromise;
+    if (shuttingDown) return;
+    serviceReady = true;
+    console.log(`Chess Knockz multiplayer service v0.6.1 READY on ${port}`);
+    console.log(`Persistence: ${storageMode}${databaseClient ? ' (database lock held; one instance only)' : ` (${storeFile})`}`);
+  } finally {
+    startupPromise = null;
+  }
 }
 
 async function shutdown() {
   if (shuttingDown) return;
+  const wasReady = serviceReady;
   shuttingDown = true;
+  serviceReady = false;
   clearInterval(maintenanceTimer);
-  console.log('Saving Chess Knockz multiplayer data…');
-  try {
-    await Promise.all([...roomMoveQueues.values()].map(operation => operation.catch(() => {})));
-    const now = Date.now();
-    const roomsToPersist = [];
-    for (const room of rooms.values()) {
-      if (!room.ended && room.startedAt && !room.suspendedAfterRestart) {
-        const timeoutWinner = applyClockTick(room, now);
-        if (timeoutWinner) {
-          await finishRoom(room, { winnerColor: timeoutWinner, result: 'Timeout', termination: 'timeout', message: `${timeoutWinner === 'w' ? 'White' : 'Black'} wins on time.` });
-        } else {
-          // A graceful restart pauses live games at the exact persisted clock snapshot.
-          room.clock.activeColor = null;
-          room.clock.lastTickAt = null;
-          room.suspendedAfterRestart = true;
-          store.rooms[room.id] = serializeRoom(room);
-          if (process.env.DATABASE_URL) roomsToPersist.push(persistRoom(room));
+
+  if (wasReady) {
+    console.log('Saving Chess Knockz multiplayer data before shutdown…');
+    try {
+      await Promise.all([...roomMoveQueues.values()].map(operation => operation.catch(() => {})));
+      const now = Date.now();
+      const roomsToPersist = [];
+      for (const room of rooms.values()) {
+        if (!room.ended && room.startedAt && !room.suspendedAfterRestart) {
+          const timeoutWinner = applyClockTick(room, now);
+          if (timeoutWinner) {
+            await finishRoom(room, { winnerColor: timeoutWinner, result: 'Timeout', termination: 'timeout', message: `${timeoutWinner === 'w' ? 'White' : 'Black'} wins on time.` });
+          } else {
+            // A graceful restart pauses live games at the exact persisted clock snapshot.
+            room.clock.activeColor = null;
+            room.clock.lastTickAt = null;
+            room.suspendedAfterRestart = true;
+            store.rooms[room.id] = serializeRoom(room);
+            if (process.env.DATABASE_URL) roomsToPersist.push(persistRoom(room));
+          }
         }
       }
-    }
-    if (databaseClient && roomsToPersist.length) await Promise.all(roomsToPersist);
-    await saveStore();
-  } catch (error) { console.error('Final save failed:', error); }
+      if (databaseClient && roomsToPersist.length) await Promise.all(roomsToPersist);
+      await saveStore();
+    } catch (error) { console.error('Final save failed:', error); }
+  } else {
+    // Never persist the blank in-memory store when SIGTERM arrives during lock wait.
+    console.log('Startup was not ready; skipping store writes to protect the existing PostgreSQL state.');
+    if (startupPromise) await startupPromise.catch(() => {});
+  }
+
   io.close(async () => {
-    if (process.env.DATABASE_URL) {
-      await queryDatabase('SELECT pg_advisory_unlock($1::bigint)', [DATABASE_LOCK_ID]).catch(() => {});
-      await databaseClient.end().catch(error => console.error('PostgreSQL close failed:', error));
-      databaseClient = null;
+    // Close only the connection this process actually owns. Do not reconnect here:
+    // a starting replacement may be shutting down while the old instance still owns the lock.
+    const pendingConnect = databaseConnectPromise;
+    if (pendingConnect) await pendingConnect.catch(() => {});
+    await databaseQueryQueue.catch(() => {});
+    const client = databaseClient;
+    databaseClient = null;
+    if (client) {
+      await client.query('SELECT pg_advisory_unlock($1::bigint)', [DATABASE_LOCK_ID]).catch(() => {});
+      await client.end().catch(error => console.error('PostgreSQL close failed:', error));
     }
     process.exit(0);
   });
