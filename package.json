@@ -1,6 +1,6 @@
 {
   "name": "chess-knockz-multiplayer-service",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,12 +11,13 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node --test tests/*.test.js",
-    "check": "node --check index.js && node --check server/firebase-rest.js && node --check server/purge-player-data.js",
+    "test": "node --test tests/*.test.js tests/*.test.mjs",
+    "check": "node --check index.js && node --check server/firebase-rest.js && node --check server/purge-player-data.js && node --check server/match-finalization.js && node --check server/room-move-log.js && node --check src/online-game-state.js",
     "android:sync": "cap sync android",
     "android:icons": "node scripts/apply-android-icon.mjs",
     "stockfish:copy": "node scripts/copy-stockfish.mjs",
-    "android:add": "cap add android"
+    "android:add": "cap add android",
+    "test:multiplayer:live": "node scripts/test-multiplayer-live.mjs"
   },
   "dependencies": {
     "@capacitor-community/admob": "^8.5.1",

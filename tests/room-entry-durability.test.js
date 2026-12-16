@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+
+function section(start, end) {
+  const a = source.indexOf(start);
+  assert.notEqual(a, -1, `missing section: ${start}`);
+  const b = source.indexOf(end, a);
+  assert.notEqual(b, -1, `missing section end: ${end}`);
+  return source.slice(a, b);
+}
+
+test('room snapshot is published to memory only after durable PostgreSQL upsert', () => {
+  const body = section('async function persistRoom(', 'async function deletePersistedRoom(');
+  const sql = body.indexOf('await queryDatabase(sql, params)');
+  const publish = body.lastIndexOf('store.rooms[room.id] = snapshot');
+  assert.ok(sql >= 0);
+  assert.ok(publish > sql);
+  assert.match(body, /An interrupted connection can lose the acknowledgement/);
+  assert.match(body, /SELECT state FROM public\.chess_knockz_rooms WHERE room_id = \$1/);
+});
+
+test('matchmaking persists before room acknowledgements and reserves queue candidates', () => {
+  const body = section("socket.on('find-match'", "socket.on('cancel-match'");
+  assert.match(body, /matchmakingReservations\.add\(candidate\.playerId\)/);
+  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf("target?.emit('room-joined'"));
+  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf('assignSocket(room'));
+});
+
+test('private room creation persists before assigning socket or acknowledging', () => {
+  const body = section("socket.on('create-room'", "socket.on('join-room'");
+  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf('assignSocket(room'));
+  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf("socket.emit('room-joined'"));
+});
+
+test('private room join persists before guest/host notifications and starts clock afterwards', () => {
+  const body = section("socket.on('join-room'", "socket.on('move'");
+  assert.match(body, /room\.clock\.lastTickAt = null/);
+  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf('assignSocket(room'));
+  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf("socket.emit('room-joined'"));
+  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf("hostSocket?.emit('player-joined'"));
+  assert.ok(body.indexOf("room.clock.lastTickAt = Date.now()") > body.indexOf('await persistRoom(room)'));
+});
+
+test('reconnect is durably persisted before room-resumed notification', () => {
+  const body = section('async function resumePlayerRoom(', 'function authHttp(');
+  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf("socket.emit('room-resumed'"));
+  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf('assignSocket(room'));
+});
+
+test('disconnect presence is emitted after persistence attempt', () => {
+  const at = source.indexOf("socket.on('disconnect'");
+  const end = source.indexOf("\n  });", at);
+  const body = source.slice(at, end);
+  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf('emitRoomPresence(room)'));
+});

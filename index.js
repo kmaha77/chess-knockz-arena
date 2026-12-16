@@ -12,6 +12,8 @@ import { dirname, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { deleteFirebaseIdentity, verifyFirebaseIdToken } from './server/firebase-rest.js';
 import { purgePlayerData } from './server/purge-player-data.js';
+import { stageMatchCompletion, terminalOutcomeForGame } from './server/match-finalization.js';
+import { moveToUci, requestedMoveToUci, replayMoveEvents } from './server/room-move-log.js';
 const scrypt = promisify(scryptCallback);
 
 const app = express();
@@ -38,6 +40,20 @@ const storeFile = resolve(dataDirectory, 'chess-knockz-store.json');
 const backupFile = `${storeFile}.bak`;
 const DATABASE_LOCK_ID = '1129004626';
 let databaseClient = null;
+let databaseConnectPromise = null;
+// Serialize PgClient operations so a failed connection is never closed while
+// another request is still queued on the same client.
+let databaseQueryQueue = Promise.resolve();
+// Tracks the last compact JSONB snapshot successfully persisted to PostgreSQL.
+let lastPersistedSnapshot = null;
+const puzzleCompletionCounts = new Map();
+const roomPersistenceQueues = new Map();
+const roomMoveQueues = new Map();
+const roomSnapshotUpdatedAtById = new Map();
+const SNAPSHOT_INTERVAL_PLIES = 12;
+// The 250 ms maintenance loop must checkpoint at most once per 30-second period.
+let lastPeriodicSaveAt = Date.now();
+let shuttingDown = false;
 let storageMode = process.env.DATABASE_URL ? 'postgres-jsonb-single-instance' : 'persistent-json-single-instance';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 90;
 const RECONNECT_GRACE_MS = 90_000;
@@ -47,7 +63,6 @@ const CHAT_WINDOW_MS = 10_000;
 const ROOM_ACTION_WINDOW_MS = 60_000;
 const ROOM_ACTION_LIMIT = 10;
 const MAX_ROOMS = 4_000;
-const MATCH_HISTORY_LIMIT = 10_000;
 const TIME_CONTROLS = {
   '1+0': { baseMs: 60_000, incrementMs: 0 },
   '3+2': { baseMs: 180_000, incrementMs: 2_000 },
@@ -61,7 +76,11 @@ let store = blankStore();
 let saveQueue = Promise.resolve();
 const rooms = new Map();
 const matchmakingQueue = new Map();
+const matchmakingReservations = new Set();
 const connectedPlayers = new Map();
+// Tombstones block new HTTP/socket work while an account deletion is in progress.
+const deletingPlayerIds = new Set();
+const deletingRoomIds = new Set();
 
 function cleanName(value) {
   const name = String(value || 'Guest Player').replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, 24);
@@ -70,6 +89,10 @@ function cleanName(value) {
 function getPlayerRatingState(player, format = 'rapid') {
   const selectedFormat = RATING_FORMATS.some(item => item.id === format) ? format : 'rapid';
   return player?.ratingsByFormat?.[selectedFormat] || createInitialRatingState(player?.rating);
+}
+function getPuzzleCompletionCount(player) {
+  if (process.env.DATABASE_URL) return puzzleCompletionCounts.get(player.id) || 0;
+  return Array.isArray(player.completedPuzzleIds) ? player.completedPuzzleIds.length : 0;
 }
 function publicPlayer(player, format = 'rapid') {
   const selectedRating = getPlayerRatingState(player, format);
@@ -90,7 +113,7 @@ function publicPlayer(player, format = 'rapid') {
     peakRating: Math.max(Number(player.peakRating) || 0, Number(player.rating) || INITIAL_ARENA_RATING),
     ratingDivision: getRatingDivision(selectedRating.rating).name,
     wins: player.wins, losses: player.losses, draws: player.draws,
-    games: player.games, puzzlesSolved: Array.isArray(player.completedPuzzleIds) ? player.completedPuzzleIds.length : 0,
+    games: player.games, puzzlesSolved: getPuzzleCompletionCount(player),
     createdAt: player.createdAt
   };
 }
@@ -100,7 +123,9 @@ function createPlayer(name) {
   const player = {
     id, name: cleanName(name), rating: INITIAL_ARENA_RATING, peakRating: INITIAL_ARENA_RATING,
     ratingsByFormat: createInitialRatingsByFormat(),
-    wins: 0, losses: 0, draws: 0, games: 0, completedPuzzleIds: [], createdAt: now, updatedAt: now
+    wins: 0, losses: 0, draws: 0, games: 0,
+    ...(process.env.DATABASE_URL ? {} : { completedPuzzleIds: [] }),
+    createdAt: now, updatedAt: now
   };
   store.players[id] = player;
   return player;
@@ -132,68 +157,535 @@ function validStore(parsed) {
 }
 async function connectDatabase() {
   if (!process.env.DATABASE_URL || databaseClient) return;
-  const client = new PgClient({
-    connectionString: process.env.DATABASE_URL,
-    ssl: process.env.DATABASE_SSL === 'disable' ? false : { rejectUnauthorized: false },
-    application_name: 'chess-knockz-multiplayer'
-  });
-  await client.connect();
-  const lock = await client.query('SELECT pg_try_advisory_lock($1::bigint) AS locked', [DATABASE_LOCK_ID]);
-  if (!lock.rows[0]?.locked) {
-    await client.end();
-    throw new Error('Another Chess Knockz multiplayer server already holds the database lock. Run exactly one server instance until the room/queue state is migrated to shared transactional services.');
-  }
+  if (databaseConnectPromise) return databaseConnectPromise;
+  databaseConnectPromise = (async () => {
+    const client = new PgClient({
+      connectionString: process.env.DATABASE_URL,
+      ssl: process.env.DATABASE_SSL === 'disable' ? false : { rejectUnauthorized: false },
+      application_name: 'chess-knockz-multiplayer'
+    });
+    await client.connect();
+    const lock = await client.query('SELECT pg_try_advisory_lock($1::bigint) AS locked', [DATABASE_LOCK_ID]);
+    if (!lock.rows[0]?.locked) {
+      await client.end();
+      throw new Error('Another Chess Knockz multiplayer server already holds the database lock. Run exactly one server instance until the room/queue state is migrated to shared transactional services.');
+    }
+    try {
+      await client.query(`CREATE TABLE IF NOT EXISTS public.chess_knockz_state (
+        id SMALLINT PRIMARY KEY CHECK (id = 1),
+        state JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+      await client.query(`CREATE TABLE IF NOT EXISTS public.chess_knockz_rooms (
+        room_id TEXT PRIMARY KEY,
+        state JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+      await client.query(`CREATE TABLE IF NOT EXISTS public.player_puzzle_completions (
+        player_id TEXT NOT NULL,
+        puzzle_id TEXT NOT NULL,
+        completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (player_id, puzzle_id)
+      )`);
+      await client.query(`CREATE TABLE IF NOT EXISTS public.chess_knockz_matches (
+        match_id TEXT PRIMARY KEY,
+        state JSONB NOT NULL,
+        completed_at BIGINT NOT NULL
+      )`);
+      await client.query(`CREATE INDEX IF NOT EXISTS chess_knockz_matches_completed_at_idx
+        ON public.chess_knockz_matches (completed_at DESC, match_id DESC)`);
+      await client.query(`CREATE TABLE IF NOT EXISTS public.chess_knockz_room_moves (
+        match_id TEXT NOT NULL,
+        room_id TEXT NOT NULL,
+        ply INTEGER NOT NULL CHECK (ply > 0),
+        event_id TEXT NOT NULL,
+        move_uci TEXT NOT NULL CHECK (move_uci ~ '^[a-h][1-8][a-h][1-8][qrbn]?$'),
+        san TEXT NOT NULL,
+        white_ms BIGINT NOT NULL CHECK (white_ms >= 0),
+        black_ms BIGINT NOT NULL CHECK (black_ms >= 0),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (match_id, ply),
+        UNIQUE (match_id, event_id)
+      )`);
+      await client.query(`CREATE INDEX IF NOT EXISTS chess_knockz_room_moves_room_idx
+        ON public.chess_knockz_room_moves (room_id, match_id, ply)`);
+    } catch (error) {
+      await client.query('SELECT pg_advisory_unlock($1::bigint)', [DATABASE_LOCK_ID]).catch(() => {});
+      await client.end();
+      throw new Error(`Could not initialize Chess Knockz PostgreSQL storage: ${error.message}`);
+    }
+    databaseClient = client;
+    storageMode = 'postgres-jsonb+room-snapshots+move-events+matches+puzzles-single-instance';
+  })();
   try {
-    await client.query(`CREATE TABLE IF NOT EXISTS chess_knockz_state (
-      id SMALLINT PRIMARY KEY CHECK (id = 1),
-      state JSONB NOT NULL,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )`);
-  } catch (error) {
-    await client.query('SELECT pg_advisory_unlock($1::bigint)', [DATABASE_LOCK_ID]).catch(() => {});
-    await client.end();
-    throw new Error(`Could not initialize Chess Knockz PostgreSQL storage: ${error.message}`);
+    await databaseConnectPromise;
+  } finally {
+    databaseConnectPromise = null;
   }
-  databaseClient = client;
-  storageMode = 'postgres-jsonb-single-instance';
+}
+
+function isTransientDatabaseError(error) {
+  const code = String(error?.code || '');
+  const message = String(error?.message || '');
+  return code.startsWith('08') || /connection terminated|connection reset|socket hang up|server closed the connection/i.test(message) || [
+    'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE',
+    '57P01', '57P02', '57P03'
+  ].includes(code);
+}
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Execute one SQL statement at a time on the shared PgClient.
+ * A dropped connection can leave a write's commit outcome unknown; never
+ * blindly replay it here. The caller receives the error and may retry its
+ * idempotent business operation using the same stable event/match identifier.
+ */
+function queryDatabase(sql, params = []) {
+  const operation = databaseQueryQueue.catch(() => {}).then(async () => {
+    if (!databaseClient) await connectDatabase();
+    const client = databaseClient;
+    if (!client) throw new Error('PostgreSQL is configured but no database connection is available.');
+    try {
+      return await client.query(sql, params);
+    } catch (error) {
+      if (isTransientDatabaseError(error)) {
+        // The queue guarantees there is no other query in flight on this client.
+        if (databaseClient === client) databaseClient = null;
+        await client.end().catch(() => {});
+      }
+      throw error;
+    }
+  });
+  databaseQueryQueue = operation.catch(() => {});
+  return operation;
+}
+
+async function writeLocalStoreSnapshot(snapshot, { purgeBackup = false } = {}) {
+  await mkdir(dataDirectory, { recursive: true });
+  const temporary = `${storeFile}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  if (!purgeBackup) {
+    try {
+      await copyFile(storeFile, backupFile);
+      await chmod(backupFile, 0o600);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  await writeFile(temporary, snapshot, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+  await rename(temporary, storeFile);
+  await chmod(storeFile, 0o600);
+  if (purgeBackup) {
+    try { await unlink(backupFile); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
 }
 
 function saveStore({ purgeBackup = false } = {}) {
-  const snapshot = JSON.stringify(store);
-  // Keep writes ordered, but let a later write recover after an earlier storage error.
+  // Snapshot inside the queue, not at invocation time. This prevents a save
+  // queued during match finalization from later overwriting the committed result.
   saveQueue = saveQueue.catch(() => {}).then(async () => {
-    if (databaseClient) {
-      await databaseClient.query(`INSERT INTO chess_knockz_state (id, state, updated_at)
+    const persistentStore = process.env.DATABASE_URL ? { ...store, rooms: {}, matches: [] } : store;
+    const snapshot = JSON.stringify(persistentStore);
+    if (process.env.DATABASE_URL) {
+      if (!purgeBackup && snapshot === lastPersistedSnapshot) return;
+      await queryDatabase(`INSERT INTO public.chess_knockz_state (id, state, updated_at)
         VALUES (1, $1::jsonb, NOW())
         ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`, [snapshot]);
+      lastPersistedSnapshot = snapshot;
       return;
     }
-    await mkdir(dataDirectory, { recursive: true });
-    const temporary = `${storeFile}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-    if (!purgeBackup) {
-      try {
-        await copyFile(storeFile, backupFile);
-        await chmod(backupFile, 0o600);
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
-    }
-    await writeFile(temporary, snapshot, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-    await rename(temporary, storeFile);
-    await chmod(storeFile, 0o600);
-    if (purgeBackup) {
-      try { await unlink(backupFile); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    }
+    await writeLocalStoreSnapshot(snapshot, { purgeBackup });
   });
   return saveQueue;
 }
+
+function queueRoomDatabaseOperation(roomId, operation) {
+  const previous = roomPersistenceQueues.get(roomId) || Promise.resolve();
+  const queued = previous.catch(() => {}).then(operation);
+  roomPersistenceQueues.set(roomId, queued);
+  return queued.finally(() => {
+    if (roomPersistenceQueues.get(roomId) === queued) roomPersistenceQueues.delete(roomId);
+  });
+}
+
+async function loadDatabaseMatches() {
+  if (!process.env.DATABASE_URL) return;
+  const legacyMatches = Array.isArray(store.matches) ? store.matches : [];
+  if (legacyMatches.length) {
+    const batchSize = 200;
+    for (let offset = 0; offset < legacyMatches.length; offset += batchSize) {
+      const batch = legacyMatches.slice(offset, offset + batchSize)
+        .filter(match => typeof match?.id === 'string' && match.id.length > 0);
+      if (!batch.length) continue;
+      await queryDatabase(`INSERT INTO public.chess_knockz_matches
+        (match_id, state, completed_at)
+        SELECT item.match_id, item.match_state::jsonb, item.completed_at
+        FROM UNNEST($1::text[], $2::text[], $3::bigint[])
+          AS item(match_id, match_state, completed_at)
+        ON CONFLICT (match_id) DO NOTHING`, [
+          batch.map(match => match.id),
+          batch.map(match => JSON.stringify(match)),
+          batch.map(match => Math.max(0, Math.floor(Number(match.completedAt) || 0)))
+        ]);
+    }
+  }
+  // Keep legacy rows temporarily for the one-time historical-peak migration.
+  // The normal DB-backed API queries match history by player and page size.
+  store.matches = legacyMatches;
+}
+
+async function getExistingMoveEvent(matchId, eventId) {
+  const result = await queryDatabase(`SELECT ply, event_id, move_uci, san, white_ms, black_ms, created_at
+    FROM public.chess_knockz_room_moves
+    WHERE match_id = $1 AND event_id = $2
+    LIMIT 1`, [matchId, eventId]);
+  return result.rows[0] || null;
+}
+
+async function persistMoveEvent(room, move, eventId) {
+  const ply = room.game.history().length;
+  const moveUci = moveToUci(move);
+  const params = [
+    room.matchId, room.id, ply, eventId, moveUci, move.san,
+    Math.max(0, Math.floor(Number(room.clock.wMs) || 0)),
+    Math.max(0, Math.floor(Number(room.clock.bMs) || 0)),
+  ];
+  const inserted = await queryDatabase(`INSERT INTO public.chess_knockz_room_moves
+      (match_id, room_id, ply, event_id, move_uci, san, white_ms, black_ms)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    ON CONFLICT DO NOTHING
+    RETURNING ply, event_id, move_uci, san`, params);
+  if (!inserted.rowCount) {
+    const existing = await queryDatabase(`SELECT ply, event_id, move_uci, san, white_ms, black_ms, created_at
+      FROM public.chess_knockz_room_moves
+      WHERE match_id = $1 AND (ply = $2 OR event_id = $3)
+      ORDER BY ply
+      LIMIT 1`, [room.matchId, ply, eventId]);
+    const row = existing.rows[0];
+    if (!row || Number(row.ply) !== ply || row.event_id !== eventId || row.move_uci !== moveUci) {
+      throw new Error(`Conflicting persisted chess move at match ${room.matchId}, ply ${ply}.`);
+    }
+  }
+  room.lastPersistedPly = ply;
+  room.recentMoveEvents = [...(room.recentMoveEvents || []), { ply, eventId, moveUci }].slice(-64);
+  return { ply, eventId, moveUci };
+}
+
+function isAmbiguousMovePersistenceError(error) {
+  return isTransientDatabaseError(error) || /connection|timeout|socket|network|terminated|temporarily unavailable/i.test(String(error?.message || ''));
+}
+
+async function retryPendingMovePersistence(room) {
+  if (deletingRoomIds.has(room?.id)) return false;
+  const pending = room?.pendingMovePersistence;
+  if (!pending) return true;
+  if (pending.retryPromise) return pending.retryPromise;
+  if (Date.now() < (pending.retryAt || 0)) return false;
+
+  const task = (async () => {
+    try {
+      const move = {
+        from: pending.from,
+        to: pending.to,
+        ...(pending.promotion ? { promotion: pending.promotion } : {}),
+        san: pending.san,
+      };
+      const saved = await persistMoveEvent(room, move, pending.eventId);
+      room.pendingMovePersistence = null;
+      const terminal = terminalOutcomeForGame(room.game);
+      if (terminal && !room.completionPending) {
+        room.completionPending = { ...terminal, completedAt: pending.createdAt || Date.now() };
+      }
+      if (room.completionPending) {
+        room.clock.activeColor = null;
+        room.clock.lastTickAt = null;
+      } else {
+        room.clock.activeColor = room.game.turn();
+        room.clock.lastTickAt = Date.now();
+      }
+      // A socket that connected while this room was frozen was deliberately
+      // not joined. Reattach it only after the move is durably confirmed.
+      for (const seat of room.players) {
+        const liveSocketId = connectedPlayers.get(seat.id);
+        const liveSocket = liveSocketId ? io.sockets.sockets.get(liveSocketId) : null;
+        if (liveSocket && liveSocket.data.room !== room.id) resumePlayerRoom(liveSocket);
+      }
+      emitState(room);
+      syncClock(room);
+      const currentSocketId = connectedPlayers.get(pending.playerId);
+      const currentSocket = currentSocketId ? io.sockets.sockets.get(currentSocketId) : null;
+      currentSocket?.emit('move-accepted', {
+        eventId: saved.eventId,
+        ply: saved.ply,
+        durable: true,
+        duplicate: false,
+        recovered: true,
+      });
+      return true;
+    } catch (error) {
+      pending.retryCount = (pending.retryCount || 0) + 1;
+      pending.retryAt = Date.now() + Math.min(30_000, 1_000 * (2 ** Math.min(5, pending.retryCount - 1)));
+      console.error(`Move ${pending.eventId} for ${room.matchId} is awaiting durable confirmation; retry scheduled:`, error);
+      return false;
+    } finally {
+      pending.retryPromise = null;
+    }
+  })();
+  pending.retryPromise = task;
+  return task;
+}
+
+async function deletePlayerMatchRecords(playerId) {
+  if (!process.env.DATABASE_URL) return;
+  await queryDatabase(`WITH removed_matches AS (
+      DELETE FROM public.chess_knockz_matches
+      WHERE state->'white'->>'id' = $1 OR state->'black'->>'id' = $1
+      RETURNING match_id
+    )
+    DELETE FROM public.chess_knockz_room_moves
+    WHERE match_id IN (SELECT match_id FROM removed_matches)`, [playerId]);
+}
+
+async function loadDatabaseRooms() {
+  if (!process.env.DATABASE_URL) return;
+  const legacyRooms = Object.entries(store.rooms || {}).filter(([, state]) =>
+    state && typeof state === 'object' && !Array.isArray(state)
+  );
+  // Repeatable migration from the old all-in-one JSONB row. DO NOTHING keeps
+  // newer normalized room snapshots intact while filling any rows missed by
+  // an interrupted first migration.
+  if (legacyRooms.length) {
+    const batchSize = 200;
+    for (let offset = 0; offset < legacyRooms.length; offset += batchSize) {
+      const batch = legacyRooms.slice(offset, offset + batchSize);
+      const roomIds = batch.map(([roomId]) => roomId);
+      const roomStates = batch.map(([, state]) => JSON.stringify(state));
+      await queryDatabase(`INSERT INTO public.chess_knockz_rooms (room_id, state, updated_at)
+        SELECT item.room_id, item.room_state::jsonb, NOW()
+        FROM UNNEST($1::text[], $2::text[]) AS item(room_id, room_state)
+        ON CONFLICT (room_id) DO NOTHING`, [roomIds, roomStates]);
+    }
+  }
+  const result = await queryDatabase(
+    'SELECT room_id, state, updated_at FROM public.chess_knockz_rooms'
+  );
+  roomSnapshotUpdatedAtById.clear();
+  store.rooms = Object.fromEntries(result.rows.map(row => {
+    roomSnapshotUpdatedAtById.set(row.room_id, row.updated_at);
+    return [row.room_id, row.state];
+  }));
+}
+
+
+function queueRoomMoveOperation(roomId, operation) {
+  if (deletingRoomIds.has(roomId)) {
+    const error = new Error('Room ' + roomId + ' is being removed with a player account.');
+    error.code = 'ROOM_DELETION_IN_PROGRESS';
+    throw error;
+  }
+  const previous = roomMoveQueues.get(roomId) || Promise.resolve();
+  const queued = previous.catch(() => {}).then(operation);
+  roomMoveQueues.set(roomId, queued);
+  return queued.finally(() => {
+    if (roomMoveQueues.get(roomId) === queued) roomMoveQueues.delete(roomId);
+  });
+}
+
+async function replayRoomMoveEvents(room, saved, snapshotUpdatedAt = null) {
+  if (!process.env.DATABASE_URL || !room.matchId) return;
+  const basePly = Number.isInteger(Number(saved.lastPly))
+    ? Math.max(0, Number(saved.lastPly))
+    : room.game.history().length;
+  const result = await queryDatabase(`SELECT ply, event_id, move_uci, san, white_ms, black_ms, created_at
+    FROM public.chess_knockz_room_moves
+    WHERE match_id = $1 AND room_id = $2 AND ply > $3
+    ORDER BY ply ASC`, [room.matchId, room.id, basePly]);
+  const latestPly = replayMoveEvents(room.game, result.rows, basePly);
+  room.lastSnapshotPly = basePly;
+  room.lastPersistedPly = latestPly;
+  room.recentMoveEvents = [
+    ...(Array.isArray(saved.recentMoveEvents) ? saved.recentMoveEvents : []),
+    ...result.rows.map(row => ({ ply: Number(row.ply), eventId: row.event_id, moveUci: row.move_uci })),
+  ].slice(-64);
+  const latestEvent = result.rows[result.rows.length - 1];
+  if (latestEvent) {
+    const eventTime = new Date(latestEvent.created_at).getTime();
+    const snapshotTime = snapshotUpdatedAt ? new Date(snapshotUpdatedAt).getTime() : 0;
+    // A 30-second clock checkpoint can be newer than the last move snapshot.
+    // Prefer it; otherwise use the latest durable move's clock balances.
+    if (!Number.isFinite(snapshotTime) || eventTime >= snapshotTime) {
+      room.clock.wMs = Math.max(0, Number(latestEvent.white_ms) || 0);
+      room.clock.bMs = Math.max(0, Number(latestEvent.black_ms) || 0);
+    }
+  }
+}
+
+async function migrateLegacyPuzzleCompletions() {
+  if (!process.env.DATABASE_URL) return false;
+  const playerIds = [];
+  const puzzleIds = [];
+  for (const player of Object.values(store.players)) {
+    for (const puzzleId of (Array.isArray(player.completedPuzzleIds) ? player.completedPuzzleIds : [])) {
+      if (typeof puzzleId === 'string' && puzzleId.length > 0 && puzzleId.length <= 120) {
+        playerIds.push(player.id);
+        puzzleIds.push(puzzleId);
+      }
+    }
+  }
+  const batchSize = 500;
+  for (let offset = 0; offset < playerIds.length; offset += batchSize) {
+    await queryDatabase(`INSERT INTO public.player_puzzle_completions (player_id, puzzle_id)
+      SELECT item.player_id, item.puzzle_id
+      FROM UNNEST($1::text[], $2::text[]) AS item(player_id, puzzle_id)
+      ON CONFLICT (player_id, puzzle_id) DO NOTHING`,
+    [playerIds.slice(offset, offset + batchSize), puzzleIds.slice(offset, offset + batchSize)]);
+  }
+  let removedLegacyFields = false;
+  for (const player of Object.values(store.players)) {
+    if (Object.prototype.hasOwnProperty.call(player, 'completedPuzzleIds')) {
+      delete player.completedPuzzleIds;
+      removedLegacyFields = true;
+    }
+  }
+  return removedLegacyFields;
+}
+
+async function loadDatabasePuzzleCounts() {
+  if (!process.env.DATABASE_URL) return;
+  const result = await queryDatabase(`SELECT player_id, COUNT(*)::int AS puzzles_solved
+    FROM public.player_puzzle_completions
+    GROUP BY player_id`);
+  puzzleCompletionCounts.clear();
+  for (const row of result.rows) {
+    puzzleCompletionCounts.set(row.player_id, Number(row.puzzles_solved) || 0);
+  }
+}
+
+async function recordPuzzleCompletions(player, puzzleIds) {
+  if (process.env.DATABASE_URL) {
+    const result = await queryDatabase(`INSERT INTO public.player_puzzle_completions
+      (player_id, puzzle_id, completed_at)
+      SELECT $1, incoming.puzzle_id, NOW()
+      FROM UNNEST($2::text[]) AS incoming(puzzle_id)
+      ON CONFLICT (player_id, puzzle_id) DO NOTHING
+      RETURNING puzzle_id`, [player.id, puzzleIds]);
+    const recorded = result.rowCount ?? result.rows.length;
+    const puzzlesSolved = (puzzleCompletionCounts.get(player.id) || 0) + recorded;
+    puzzleCompletionCounts.set(player.id, puzzlesSolved);
+    return { recorded, puzzlesSolved };
+  }
+
+  if (!Array.isArray(player.completedPuzzleIds)) player.completedPuzzleIds = [];
+  const currentIds = new Set(player.completedPuzzleIds);
+  const newIds = puzzleIds.filter(id => !currentIds.has(id));
+  if (player.completedPuzzleIds.length + newIds.length > 10000) {
+    const error = new Error('Your puzzle completion history has reached its storage limit.');
+    error.statusCode = 409;
+    throw error;
+  }
+  if (newIds.length) {
+    const originalLength = player.completedPuzzleIds.length;
+    player.completedPuzzleIds.push(...newIds);
+    player.updatedAt = new Date().toISOString();
+    try {
+      await saveStore();
+    } catch (error) {
+      player.completedPuzzleIds.splice(originalLength);
+      throw error;
+    }
+  }
+  return { recorded: newIds.length, puzzlesSolved: player.completedPuzzleIds.length };
+}
+
+async function deletePlayerPuzzleCompletions(playerId) {
+  if (!process.env.DATABASE_URL) return;
+  await queryDatabase(
+    'DELETE FROM public.player_puzzle_completions WHERE player_id = $1',
+    [playerId]
+  );
+  puzzleCompletionCounts.delete(playerId);
+}
+
+async function lockPlayerRoomsForDeletion(playerId) {
+  const roomIds = new Set();
+  for (const [roomId, room] of rooms) {
+    if (room.players?.some(seat => seat.id === playerId)) roomIds.add(roomId);
+  }
+  for (const [roomId, snapshot] of Object.entries(store.rooms || {})) {
+    if (Array.isArray(snapshot?.players) && snapshot.players.some(seat => seat?.id === playerId)) {
+      roomIds.add(roomId);
+    }
+  }
+
+  // Install the fence before waiting. New move/snapshot operations for these
+  // rooms are rejected, while operations already in the queues are allowed to
+  // settle and are drained below.
+  for (const roomId of roomIds) deletingRoomIds.add(roomId);
+
+  try {
+    const activeRetries = [...roomIds]
+      .map(roomId => rooms.get(roomId)?.pendingMovePersistence?.retryPromise)
+      .filter(Boolean);
+    await Promise.all(activeRetries.map(operation => operation.catch(() => {})));
+
+    // A running move can enqueue a database snapshot as it finishes. Recheck
+    // both maps until no affected room has pending work.
+    while (true) {
+      const pending = [];
+      for (const roomId of roomIds) {
+        const moveOperation = roomMoveQueues.get(roomId);
+        const databaseOperation = roomPersistenceQueues.get(roomId);
+        if (moveOperation) pending.push(moveOperation.catch(() => {}));
+        if (databaseOperation) pending.push(databaseOperation.catch(() => {}));
+      }
+      if (!pending.length) break;
+      await Promise.all(pending);
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  } catch (error) {
+    for (const roomId of roomIds) deletingRoomIds.delete(roomId);
+    throw error;
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    for (const roomId of roomIds) deletingRoomIds.delete(roomId);
+  };
+}
+async function deletePlayerRoomRecords(playerId) {
+  if (!process.env.DATABASE_URL) return;
+
+  await queryDatabase(`WITH affected_rooms AS (
+      SELECT room.room_id
+      FROM public.chess_knockz_rooms AS room
+      WHERE EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(room.state->'players') = 'array'
+            THEN room.state->'players' ELSE '[]'::jsonb END
+        ) AS seat
+        WHERE seat->>'id' = $1
+      )
+    ), removed_moves AS (
+      DELETE FROM public.chess_knockz_room_moves
+      WHERE room_id IN (SELECT room_id FROM affected_rooms)
+      RETURNING room_id
+    )
+    DELETE FROM public.chess_knockz_rooms
+    WHERE room_id IN (SELECT room_id FROM affected_rooms)`, [playerId]);
+}
+
 async function loadStore() {
   let parsed = null;
   let primaryError = null;
   if (process.env.DATABASE_URL) {
     await connectDatabase();
-    const result = await databaseClient.query('SELECT state FROM chess_knockz_state WHERE id = 1');
+    const result = await queryDatabase('SELECT state FROM chess_knockz_state WHERE id = 1');
     parsed = result.rows[0]?.state || null;
+    // Establish the loaded database snapshot as the baseline for no-op save detection.
+    lastPersistedSnapshot = parsed ? JSON.stringify(parsed) : null;
     if (parsed && !validStore(parsed)) throw new Error('PostgreSQL state row has an unsupported schema; do not overwrite it.');
   } else {
     await mkdir(dataDirectory, { recursive: true });
@@ -221,6 +713,12 @@ async function loadStore() {
   if (parsed) store = parsed;
   else {
     store = blankStore();
+    await saveStore();
+  }
+  if (process.env.DATABASE_URL) {
+    await loadDatabaseMatches();
+    await loadDatabaseRooms();
+    // Both legacy fields have now been migrated safely; compact the main row once.
     await saveStore();
   }
 
@@ -284,14 +782,42 @@ async function loadStore() {
       }
     }
   }
+  if (process.env.DATABASE_URL) {
+    if (await migrateLegacyPuzzleCompletions()) migratedPlayers = true;
+    await loadDatabasePuzzleCounts();
+  }
+
   let migratedMatches = false;
+  const migratedMatchRows = [];
   for (const match of store.matches) {
     if (match && Object.prototype.hasOwnProperty.call(match, 'rankedXpAwards')) {
       delete match.rankedXpAwards;
       migratedMatches = true;
+      migratedMatchRows.push(match);
     }
   }
-  if (migratedPlayers || migratedMatches) await saveStore();
+  if (databaseClient && migratedMatchRows.length) {
+    const batchSize = 200;
+    for (let offset = 0; offset < migratedMatchRows.length; offset += batchSize) {
+      const batch = migratedMatchRows.slice(offset, offset + batchSize);
+      await queryDatabase(`INSERT INTO public.chess_knockz_matches
+        (match_id, state, completed_at)
+        SELECT item.match_id, item.match_state::jsonb, item.completed_at
+        FROM UNNEST($1::text[], $2::text[], $3::bigint[])
+          AS item(match_id, match_state, completed_at)
+        ON CONFLICT (match_id) DO UPDATE
+          SET state = EXCLUDED.state, completed_at = EXCLUDED.completed_at`,
+      [
+        batch.map(match => match.id),
+        batch.map(match => JSON.stringify(match)),
+        batch.map(match => Math.max(0, Math.floor(Number(match.completedAt) || 0)))
+      ]);
+    }
+  }
+  if (migratedPlayers || (migratedMatches && !databaseClient)) await saveStore();
+  // In PostgreSQL mode, completed match history is queried per player from the
+  // matches table. Keeping the entire history in RAM would waste memory and egress.
+  if (process.env.DATABASE_URL) store.matches = [];
 
   const now = Date.now();
   for (const [code, saved] of Object.entries(store.rooms)) {
@@ -317,18 +843,47 @@ async function loadStore() {
         chatTimesByPlayer: new Map(),
         roomActionTimesByPlayer: new Map(),
         drawOfferBy: null,
-        rematchRequests: new Set()
+        rematchRequests: new Set(),
+        lastSnapshotPly: Number.isInteger(Number(saved.lastPly)) ? Number(saved.lastPly) : game.history().length,
+        lastPersistedPly: Number.isInteger(Number(saved.lastPly)) ? Number(saved.lastPly) : game.history().length,
+        recentMoveEvents: Array.isArray(saved.recentMoveEvents) ? saved.recentMoveEvents.slice(-64) : [],
+        completionPending: saved.completionPending && typeof saved.completionPending === 'object'
+          ? { ...saved.completionPending } : null,
+        completionPromise: null,
+        completionRetryAt: 0,
+        completionRetryCount: 0,
       };
       if (room.status === 'finished' && room.completedAt && now - room.completedAt > 7 * 24 * 60 * 60 * 1000) {
-        delete store.rooms[code];
         continue;
+      }
+      await replayRoomMoveEvents(room, saved, roomSnapshotUpdatedAtById.get(code));
+      if (!room.ended) {
+        const recoveredOutcome = terminalOutcomeForGame(room.game);
+        if (!room.completionPending && recoveredOutcome) {
+          room.completionPending = { ...recoveredOutcome, completedAt: now };
+          room.clock.activeColor = null;
+          room.clock.lastTickAt = null;
+        }
       }
       rooms.set(code, room);
     } catch (error) {
-      console.error(`Skipping corrupt saved room ${code}:`, error.message);
+      // Never delete a room merely because a recovery replay failed. Preserve
+      // the database snapshot and event log for diagnosis/manual recovery.
+      throw new Error(`Cannot safely recover Chess Knockz room ${code}; its stored data was preserved. ${error.message}`);
     }
   }
-  if (Object.keys(store.rooms).length > rooms.size) await saveStore();
+  const staleRoomIds = Object.keys(store.rooms).filter(code => !rooms.has(code));
+  if (staleRoomIds.length) {
+    for (const code of staleRoomIds) delete store.rooms[code];
+    if (process.env.DATABASE_URL) {
+      await queryDatabase(
+        'DELETE FROM public.chess_knockz_rooms WHERE room_id = ANY($1::text[])',
+        [staleRoomIds]
+      );
+    } else {
+      await saveStore();
+    }
+  }
 }
 function serializeRoom(room) {
   return {
@@ -336,15 +891,192 @@ function serializeRoom(room) {
     status: room.status, ended: Boolean(room.ended), timeControl: room.timeControl, createdAt: room.createdAt,
     startedAt: room.startedAt, completedAt: room.completedAt || null,
     result: room.result || null, termination: room.termination || null,
+    lastPly: room.game.history().length,
+    recentMoveEvents: (room.recentMoveEvents || []).slice(-64),
+    completionPending: room.completionPending ? { ...room.completionPending } : null,
     players: room.players.map(({ socketId, ...player }) => ({ ...player, socketId: null })),
     pgn: room.game.pgn(), fen: room.game.fen(),
     clock: { ...room.clock, activeColor: room.clock.activeColor }
   };
 }
-async function persistRoom(room) {
-  store.rooms[room.id] = serializeRoom(room);
-  await saveStore();
+async function persistRoom(room, { skipMoveQueue = false } = {}) {
+  if (room.pendingMovePersistence) {
+    throw new Error(`Room ${room.id} has a move awaiting durable confirmation; snapshot is paused.`);
+  }
+  // A room snapshot must never observe a move that is still being persisted
+  // (or a move that may subsequently be rolled back after a failed insert).
+  if (!skipMoveQueue) {
+    return queueRoomMoveOperation(room.id, () => persistRoom(room, { skipMoveQueue: true }));
+  }
+  const snapshot = serializeRoom(room);
+  const previousSnapshot = store.rooms[room.id];
+  if (!process.env.DATABASE_URL) {
+    store.rooms[room.id] = snapshot;
+    try {
+      await saveStore();
+    } catch (error) {
+      if (previousSnapshot) store.rooms[room.id] = previousSnapshot;
+      else delete store.rooms[room.id];
+      throw error;
+    }
+    room.lastSnapshotPly = snapshot.lastPly;
+    return;
+  }
+  await queueRoomDatabaseOperation(room.id, async () => {
+    const sql = `INSERT INTO public.chess_knockz_rooms (room_id, state, updated_at)
+      VALUES ($1, $2::jsonb, NOW())
+      ON CONFLICT (room_id) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`;
+    const params = [room.id, JSON.stringify(snapshot)];
+    try {
+      await queryDatabase(sql, params);
+    } catch (writeError) {
+      // An interrupted connection can lose the acknowledgement after PostgreSQL
+      // committed. Reconcile by the stable room and match IDs before retrying.
+      if (!isAmbiguousMovePersistenceError(writeError)) throw writeError;
+      let persisted = null;
+      try {
+        const result = await queryDatabase(
+          'SELECT state FROM public.chess_knockz_rooms WHERE room_id = $1',
+          [room.id]
+        );
+        persisted = result.rows[0]?.state || null;
+      } catch (reconcileError) {
+        reconcileError.cause = writeError;
+        throw reconcileError;
+      }
+      const sameRoom = persisted &&
+        persisted.id === snapshot.id &&
+        persisted.matchId === snapshot.matchId &&
+        persisted.createdAt === snapshot.createdAt &&
+        persisted.fen === snapshot.fen &&
+        persisted.pgn === snapshot.pgn &&
+        persisted.status === snapshot.status &&
+        JSON.stringify((persisted.players || []).map(seat => seat.id)) ===
+          JSON.stringify(snapshot.players.map(seat => seat.id));
+      if (!sameRoom) {
+        // The upsert is idempotent for this room_id; retry exactly the same
+        // snapshot once, never create a second room identity.
+        await queryDatabase(sql, params);
+      }
+    }
+    store.rooms[room.id] = snapshot;
+    // Keep compact move rows for the lifetime of an active match. Besides
+    // allowing replay after the latest snapshot, their event IDs remain an
+    // idempotency receipt if a client retries an old request after losing its
+    // acknowledgement. The finalization transaction removes these rows only
+    // after the completed match and player state are committed.
+    room.lastSnapshotPly = snapshot.lastPly;
+    roomSnapshotUpdatedAtById.set(room.id, new Date());
+  });
 }
+
+async function deletePersistedRoom(roomId, { skipMoveQueue = false } = {}) {
+  if (!skipMoveQueue) {
+    return queueRoomMoveOperation(roomId, () => deletePersistedRoom(roomId, { skipMoveQueue: true }));
+  }
+  const room = rooms.get(roomId);
+  if (room?.pendingMovePersistence) {
+    throw new Error(`Room ${roomId} cannot be deleted while a move is awaiting durable confirmation.`);
+  }
+  if (process.env.DATABASE_URL) {
+    await queueRoomDatabaseOperation(roomId, async () => {
+      // One statement makes removal atomic. Keep the live room until PostgreSQL
+      // confirms the delete; a failed/ambiguous write can then be retried safely.
+      await queryDatabase(`WITH removed_moves AS (
+        DELETE FROM public.chess_knockz_room_moves AS moves
+        WHERE moves.room_id = $1
+          AND NOT EXISTS (SELECT 1 FROM public.chess_knockz_matches WHERE match_id = moves.match_id)
+        RETURNING room_id
+      ) DELETE FROM public.chess_knockz_rooms WHERE room_id = $1`, [roomId]);
+    });
+  } else {
+    const previousSnapshot = store.rooms[roomId];
+    delete store.rooms[roomId];
+    try {
+      await saveStore();
+    } catch (error) {
+      if (previousSnapshot) store.rooms[roomId] = previousSnapshot;
+      throw error;
+    }
+  }
+  rooms.delete(roomId);
+}
+
+async function persistActiveRoomClockCheckpoints() {
+  if (!process.env.DATABASE_URL) return;
+  const activeRoomIds = [...rooms.values()]
+    .filter(room => !deletingRoomIds.has(room.id) && !room.ended && room.startedAt && !room.suspendedAfterRestart && !room.pendingMovePersistence)
+    .map(room => room.id);
+  if (!activeRoomIds.length) return;
+
+  // First freeze each room's move queue. This makes the clock values below a
+  // consistent point between accepted moves, rather than racing an in-flight
+  // move insert or rollback.
+  let releaseMoveBarrier;
+  const moveBarrier = new Promise(resolve => { releaseMoveBarrier = resolve; });
+  const moveReady = [];
+  const moveReservations = activeRoomIds.map(roomId => {
+    let markReady;
+    moveReady.push(new Promise(resolve => { markReady = resolve; }));
+    return queueRoomMoveOperation(roomId, async () => {
+      markReady();
+      await moveBarrier;
+    });
+  });
+
+  let releaseDatabaseBarrier = null;
+  let databaseReservations = [];
+  let writeError = null;
+  try {
+    await Promise.all(moveReady);
+    const checkpointAt = Date.now();
+    const checkpoints = activeRoomIds.map(roomId => rooms.get(roomId)).filter(Boolean).map(room => {
+      const view = clockView(room, checkpointAt);
+      return { roomId: room.id, wMs: view.wMs, bMs: view.bMs };
+    });
+    if (!checkpoints.length) return;
+
+    // Also wait behind any previously queued snapshot write and prevent later
+    // snapshots from overtaking this checkpoint update.
+    const databaseBarrier = new Promise(resolve => { releaseDatabaseBarrier = resolve; });
+    const databaseReady = [];
+    databaseReservations = checkpoints.map(({ roomId }) => {
+      let markReady;
+      databaseReady.push(new Promise(resolve => { markReady = resolve; }));
+      return queueRoomDatabaseOperation(roomId, async () => {
+        markReady();
+        await databaseBarrier;
+      });
+    });
+
+    await Promise.all(databaseReady);
+    const batchSize = 500;
+    for (let offset = 0; offset < checkpoints.length; offset += batchSize) {
+      const batch = checkpoints.slice(offset, offset + batchSize);
+      await queryDatabase(`UPDATE public.chess_knockz_rooms AS room
+        SET state = jsonb_set(
+          jsonb_set(room.state, '{clock,wMs}', to_jsonb(incoming.w_ms), TRUE),
+          '{clock,bMs}', to_jsonb(incoming.b_ms), TRUE
+        ), updated_at = NOW()
+        FROM UNNEST($1::text[], $2::bigint[], $3::bigint[])
+          AS incoming(room_id, w_ms, b_ms)
+        WHERE room.room_id = incoming.room_id`, [
+        batch.map(item => item.roomId),
+        batch.map(item => item.wMs),
+        batch.map(item => item.bMs),
+      ]);
+    }
+  } catch (error) {
+    writeError = error;
+  } finally {
+    if (releaseDatabaseBarrier) releaseDatabaseBarrier();
+    await Promise.allSettled(databaseReservations);
+    releaseMoveBarrier();
+    await Promise.allSettled(moveReservations);
+  }
+  if (writeError) throw writeError;
+}
+
 function newClock(controlId, activeColor = null) {
   const control = TIME_CONTROLS[controlId] || TIME_CONTROLS['5+0'];
   return {
@@ -380,7 +1112,10 @@ function publicState(room) {
     fen: room.game.fen(), pgn: room.game.pgn(), turn: room.game.turn(),
     over: room.ended || room.game.isGameOver(), started: Boolean(room.startedAt),
     timeControl: room.timeControl, clock: clockView(room),
-    players: room.players.map(player => ({ id: player.id, name: player.name, color: player.color, connected: Boolean(player.connected) }))
+    players: room.players.map(player => ({ id: player.id, name: player.name, color: player.color, connected: Boolean(player.connected) })),
+    ...(process.env.CHESS_MOVE_DIAGNOSTICS === 'true' && room.lastMoveDiagnostics
+      ? { moveDiagnostics: room.lastMoveDiagnostics }
+      : {})
   };
 }
 function emitState(room) {
@@ -413,9 +1148,11 @@ function createRoom({ players, matchType, timeControl }) {
     createdAt: now, startedAt: players.length === 2 ? now : null, completedAt: null,
     ended: false, result: null, termination: null, drawOfferBy: null,
     rematchRequests: new Set(), chatTimesByPlayer: new Map(), roomActionTimesByPlayer: new Map(),
-    suspendedAfterRestart: false
+    suspendedAfterRestart: false, lastSnapshotPly: 0, lastPersistedPly: 0,
+    completionPending: null, completionPromise: null, completionRetryAt: 0, completionRetryCount: 0,
+    recentMoveEvents: []
   };
-  if (players.length === 2) room.clock.lastTickAt = now;
+  // The clock starts only after the initial room snapshot is durable.
   rooms.set(id, room);
   return room;
 }
@@ -431,89 +1168,216 @@ function assignSocket(room, player, socket) {
 function getPlayerStatsSnapshot(player) {
   return publicPlayer(player);
 }
-function updateGlicko2(room, winnerColor) {
-  const white = getPlayer(room.players.find(player => player.color === 'w')?.id);
-  const black = getPlayer(room.players.find(player => player.color === 'b')?.id);
-  if (!white || !black || !room.rated) return {};
+async function persistCompletedRoom(room, outcome) {
+  return queueRoomDatabaseOperation(room.id, () => {
+    const operation = saveQueue.catch(() => {}).then(async () => {
+      const completedAt = Number(outcome.completedAt) || Date.now();
+      const plan = stageMatchCompletion({
+        room,
+        playersById: store.players,
+        winnerColor: outcome.winnerColor ?? null,
+        result: outcome.result || 'Draw',
+        termination: outcome.termination || 'draw',
+        now: completedAt,
+      });
+      const finalClock = { ...room.clock, activeColor: null, lastTickAt: null };
+      const finalizedRoom = {
+        ...room,
+        ended: true,
+        status: 'finished',
+        result: plan.result,
+        termination: plan.termination,
+        completedAt: plan.completedAt,
+        completionPending: null,
+        clock: finalClock,
+      };
+      const roomSnapshot = serializeRoom(finalizedRoom);
+      const nextPlayers = { ...store.players, ...plan.players };
+      const nextStore = {
+        ...store,
+        players: nextPlayers,
+        rooms: { ...store.rooms, [room.id]: roomSnapshot },
+        matches: process.env.DATABASE_URL ? store.matches : [...store.matches, plan.match],
+      };
+      let committedMatch = plan.match;
+      let committedRatingChanges = plan.ratingChanges;
 
-  const format = getRatingFormatForTimeControl(room.timeControl);
-  const now = Date.now();
-  const whiteState = inflateRatingDeviationForInactivity(getPlayerRatingState(white, format), now);
-  const blackState = inflateRatingDeviationForInactivity(getPlayerRatingState(black, format), now);
-  const whiteScore = winnerColor === 'w' ? 1 : winnerColor === 'b' ? 0 : 0.5;
-  const changes = calculateGlicko2Changes(whiteState, blackState, whiteScore);
+      if (process.env.DATABASE_URL) {
+        const compactSnapshot = JSON.stringify({ ...nextStore, rooms: {}, matches: [] });
+        const persisted = await queryDatabase(`WITH match_upsert AS (
+            INSERT INTO public.chess_knockz_matches (match_id, state, completed_at)
+            VALUES ($1, $2::jsonb, $3)
+            ON CONFLICT (match_id) DO NOTHING
+            RETURNING match_id
+          ), room_upsert AS (
+            INSERT INTO public.chess_knockz_rooms (room_id, state, updated_at)
+            SELECT $4, $5::jsonb, NOW()
+            WHERE EXISTS (SELECT 1 FROM match_upsert)
+            ON CONFLICT (room_id) DO UPDATE
+              SET state = EXCLUDED.state, updated_at = NOW()
+            RETURNING room_id
+          ), state_upsert AS (
+            INSERT INTO public.chess_knockz_state (id, state, updated_at)
+            SELECT 1, $6::jsonb, NOW()
+            WHERE EXISTS (SELECT 1 FROM match_upsert)
+            ON CONFLICT (id) DO UPDATE
+              SET state = EXCLUDED.state, updated_at = NOW()
+            RETURNING id
+          ), move_cleanup AS (
+            DELETE FROM public.chess_knockz_room_moves
+            WHERE match_id = $1 AND EXISTS (SELECT 1 FROM match_upsert)
+            RETURNING event_id
+          )
+          SELECT
+            (SELECT COUNT(*) FROM match_upsert) AS match_saved,
+            (SELECT COUNT(*) FROM room_upsert) AS room_saved,
+            (SELECT COUNT(*) FROM state_upsert) AS state_saved,
+            (SELECT COUNT(*) FROM move_cleanup) AS moves_cleaned`, [
+          plan.match.id,
+          JSON.stringify(plan.match),
+          Math.max(0, Math.floor(Number(plan.match.completedAt) || 0)),
+          room.id,
+          JSON.stringify(roomSnapshot),
+          compactSnapshot,
+        ]);
 
-  const ratedAt = new Date(now).toISOString();
-  white.ratingsByFormat[format] = {
-    ...changes.whiteAfter, lastRatedAt: ratedAt,
-    peakRating: Math.max(Number(whiteState.peakRating) || whiteState.rating, changes.whiteAfter.rating),
-    games: (Number(whiteState.games) || 0) + 1
-  };
-  black.ratingsByFormat[format] = {
-    ...changes.blackAfter, lastRatedAt: ratedAt,
-    peakRating: Math.max(Number(blackState.peakRating) || blackState.rating, changes.blackAfter.rating),
-    games: (Number(blackState.games) || 0) + 1
-  };
-  // The profile header defaults to Rapid; peak rating retains the best milestone
-  // reached in any time-control pool for the existing King/Kingdom title catalogue.
-  white.rating = white.ratingsByFormat.rapid.rating;
-  black.rating = black.ratingsByFormat.rapid.rating;
-  white.peakRating = Math.max(...Object.values(white.ratingsByFormat).map(item => item.peakRating));
-  black.peakRating = Math.max(...Object.values(black.ratingsByFormat).map(item => item.peakRating));
-  white.updatedAt = black.updatedAt = new Date().toISOString();
-  return { [white.id]: changes.whiteDelta, [black.id]: changes.blackDelta };
-}
-async function finishRoom(room, { winnerColor = null, result = 'Draw', termination = 'draw', message = 'The game ended.' }) {
-  if (room.ended) return;
-  room.ended = true;
-  room.status = 'finished';
-  room.result = result;
-  room.termination = termination;
-  room.completedAt = Date.now();
-  room.clock.activeColor = null;
-  room.clock.lastTickAt = null;
-  const ratingChanges = updateGlicko2(room, winnerColor);
-  for (const seat of room.players) {
-    const player = getPlayer(seat.id);
-    if (!player) continue;
-    const outcome = !winnerColor ? 'draw' : winnerColor === seat.color ? 'win' : 'loss';
-    player.games += 1;
-    if (outcome === 'draw') player.draws += 1;
-    else if (outcome === 'win') player.wins += 1;
-    else player.losses += 1;
-    // Only public ranked games change Arena Rating; private games remain unranked.
-    player.peakRating = Math.max(Number(player.peakRating) || player.rating, player.rating);
-    player.updatedAt = new Date().toISOString();
-  }
-  const white = room.players.find(player => player.color === 'w');
-  const black = room.players.find(player => player.color === 'b');
-  const match = {
-    id: room.matchId, room: room.id, type: room.matchType, rated: room.rated,
-    timeControl: room.timeControl,
-    ratingFormat: getRatingFormatForTimeControl(room.timeControl),
-    white: white ? { id: white.id, name: white.name, rating: getPlayerRatingState(getPlayer(white.id), getRatingFormatForTimeControl(room.timeControl)).rating } : null,
-    black: black ? { id: black.id, name: black.name, rating: getPlayerRatingState(getPlayer(black.id), getRatingFormatForTimeControl(room.timeControl)).rating } : null,
-    result: winnerColor === 'w' ? '1-0' : winnerColor === 'b' ? '0-1' : '1/2-1/2',
-    termination, pgn: room.game.pgn(), fen: room.game.fen(),
-    moves: room.game.history().length, startedAt: room.startedAt,
-    completedAt: room.completedAt, ratingChanges
-  };
-  store.matches.push(match);
-  if (store.matches.length > MATCH_HISTORY_LIMIT) store.matches.splice(0, store.matches.length - MATCH_HISTORY_LIMIT);
-  await persistRoom(room);
-  const playerStats = {};
-  for (const seat of room.players) {
-    const player = getPlayer(seat.id);
-    if (player) playerStats[seat.id] = getPlayerStatsSnapshot(player);
-  }
-  // Deliver the final position first; clients record their local summary from gameRef.
-  io.to(room.id).emit('state', publicState(room));
-  io.to(room.id).emit('game-ended', {
-    result, termination, winnerColor, message,
-    playerStats, ratingChanges, rated: room.rated,
-    match: { id: room.matchId, result: match.result, rated: room.rated, ratingFormat: match.ratingFormat }
+        if (Number(persisted.rows[0]?.match_saved) === 1) {
+          lastPersistedSnapshot = compactSnapshot;
+        } else {
+          // The previous SQL statement may have committed but its response was
+          // lost. The match ID is the idempotency key: load the committed result
+          // and canonical player state instead of applying the rating twice.
+          const [stateResult, matchResult, roomResult] = await Promise.all([
+            queryDatabase('SELECT state FROM public.chess_knockz_state WHERE id = 1'),
+            queryDatabase('SELECT state FROM public.chess_knockz_matches WHERE match_id = $1', [plan.match.id]),
+            queryDatabase('SELECT state, updated_at FROM public.chess_knockz_rooms WHERE room_id = $1', [room.id]),
+          ]);
+          if (!stateResult.rows[0]?.state || !matchResult.rows[0]?.state) {
+            throw new Error(`Match ${plan.match.id} was not inserted and its prior committed state could not be recovered.`);
+          }
+          const persistedState = stateResult.rows[0].state;
+          for (const seat of room.players) {
+            if (persistedState.players?.[seat.id]) nextStore.players[seat.id] = persistedState.players[seat.id];
+          }
+          committedMatch = matchResult.rows[0].state;
+          committedRatingChanges = committedMatch.ratingChanges || {};
+          if (roomResult.rows[0]?.state) {
+            nextStore.rooms[room.id] = roomResult.rows[0].state;
+            roomSnapshotUpdatedAtById.set(room.id, roomResult.rows[0].updated_at);
+          }
+          lastPersistedSnapshot = JSON.stringify({ ...persistedState, rooms: {}, matches: [] });
+        }
+      } else {
+        await writeLocalStoreSnapshot(JSON.stringify(nextStore));
+      }
+
+      // Publish changes to in-memory state only after durable persistence succeeds.
+      for (const seat of room.players) {
+        const committedPlayer = nextStore.players[seat.id];
+        if (committedPlayer) store.players[seat.id] = committedPlayer;
+      }
+      store.rooms[room.id] = nextStore.rooms[room.id] || roomSnapshot;
+      if (!process.env.DATABASE_URL && !store.matches.some(item => item.id === committedMatch.id)) {
+        store.matches.push(committedMatch);
+      }
+      Object.assign(room, {
+        ended: true,
+        status: 'finished',
+        result: outcome.result || 'Draw',
+        termination: committedMatch.termination || outcome.termination || 'draw',
+        completedAt: Number(committedMatch.completedAt) || completedAt,
+        clock: finalClock,
+        completionPending: null,
+        completionRetryAt: 0,
+        completionRetryCount: 0,
+      });
+      store.rooms[room.id] = serializeRoom(room);
+      room.lastSnapshotPly = room.game.history().length;
+      roomSnapshotUpdatedAtById.set(room.id, new Date());
+      return { match: committedMatch, ratingChanges: committedRatingChanges };
+    });
+    saveQueue = operation.catch(() => {});
+    return operation;
   });
 }
+
+
+async function finishRoom(room, outcome) {
+  if (!room || room.ended) return true;
+  if (deletingRoomIds.has(room.id)) return false;
+  if (room.completionPromise) return room.completionPromise;
+  if (!room.completionPending) {
+    room.completionPending = { ...outcome, completedAt: Date.now() };
+  }
+  // Pause the clock and reject new moves while the final result is pending.
+  room.clock.activeColor = null;
+  room.clock.lastTickAt = null;
+
+  const task = (async () => {
+    const inFlightMoves = roomMoveQueues.get(room.id);
+    if (inFlightMoves) await inFlightMoves.catch(() => {});
+    if (deletingRoomIds.has(room.id)) return false;
+    if (room.ended) return true;
+    if (room.pendingMovePersistence) {
+      const moveSaved = await retryPendingMovePersistence(room);
+      if (!moveSaved) throw new Error('A pending move must be durably confirmed before the match can be finalized.');
+    }
+    room.clock.activeColor = null;
+    room.clock.lastTickAt = null;
+    const completion = room.completionPending;
+    const persisted = await persistCompletedRoom(room, completion);
+    const playerStats = {};
+    for (const seat of room.players) {
+      const player = getPlayer(seat.id);
+      if (player) playerStats[seat.id] = getPlayerStatsSnapshot(player);
+    }
+    // Clients receive the final board and final statistics only after the
+    // match row and player state have been durably committed.
+    io.to(room.id).emit('state', publicState(room));
+    io.to(room.id).emit('game-ended', {
+      result: completion.result || 'Draw',
+      termination: completion.termination || 'draw',
+      winnerColor: completion.winnerColor ?? null,
+      message: completion.message || 'The game ended.',
+      playerStats,
+      ratingChanges: persisted.ratingChanges,
+      rated: room.rated,
+      fen: room.game.fen(),
+      pgn: room.game.pgn(),
+      match: {
+        id: persisted.match.id,
+        result: persisted.match.result,
+        rated: room.rated,
+        ratingFormat: persisted.match.ratingFormat,
+      },
+    });
+    return true;
+  })();
+
+  room.completionPromise = task;
+  try {
+    return await task;
+  } catch (error) {
+    room.completionRetryCount = (room.completionRetryCount || 0) + 1;
+    const retryDelay = Math.min(30_000, 1_000 * (2 ** Math.min(5, room.completionRetryCount - 1)));
+    room.completionRetryAt = Date.now() + retryDelay;
+    room.clock.activeColor = null;
+    room.clock.lastTickAt = null;
+    console.error(`Match completion ${room.matchId} is pending durable persistence; retry scheduled:`, error);
+    // Best-effort checkpoint of the pending result intent. If the database is
+    // unavailable this also fails harmlessly; the in-memory retry remains active.
+    persistRoom(room).catch(checkpointError => {
+      console.error(`Pending result checkpoint failed for ${room.matchId}:`, checkpointError);
+    });
+    io.to(room.id).emit('room-error', {
+      message: 'The match result is being safely saved. Please stay connected while the server retries.',
+    });
+    return false;
+  } finally {
+    if (room.completionPromise === task) room.completionPromise = null;
+  }
+}
+
 function syncClock(room, now = Date.now()) {
   const clock = clockView(room, now);
   io.to(room.id).emit('clock', clock);
@@ -529,11 +1393,47 @@ function actionAllowed(room, playerId, max = ROOM_ACTION_LIMIT) {
 function emitRoomPresence(room) {
   io.to(room.id).emit('room-presence', publicState(room));
 }
-function resumePlayerRoom(socket) {
+async function resumePlayerRoom(socket) {
   const room = playerRoom(socket.data.playerId);
   if (!room) return;
+  if (deletingRoomIds.has(room.id)) {
+    socket.emit('room-error', { message: 'This room is closing because a player is deleting their account.' });
+    return;
+  }
   const player = room.players.find(item => item.id === socket.data.playerId);
   if (!player) return;
+  if (room.pendingMovePersistence) {
+    socket.emit('room-error', { message: 'A move is awaiting database confirmation. The game is temporarily paused; reconnect after the server confirms it.' });
+    return;
+  }
+  const previous = {
+    connected: player.connected, disconnectedAt: player.disconnectedAt,
+    suspendedAfterRestart: room.suspendedAfterRestart,
+    recoveryDeadline: room.recoveryDeadline,
+    clock: { ...room.clock },
+  };
+  player.connected = true;
+  player.disconnectedAt = null;
+  const everyoneBack = room.players.length === 2 && room.players.every(seat => seat.connected);
+  if (room.suspendedAfterRestart && everyoneBack) {
+    room.suspendedAfterRestart = false;
+    room.recoveryDeadline = null;
+    room.clock.activeColor = room.game.turn();
+    room.clock.lastTickAt = null;
+  }
+  try {
+    await persistRoom(room);
+  } catch (error) {
+    player.connected = previous.connected;
+    player.disconnectedAt = previous.disconnectedAt;
+    room.suspendedAfterRestart = previous.suspendedAfterRestart;
+    room.recoveryDeadline = previous.recoveryDeadline;
+    room.clock = previous.clock;
+    console.error(`Could not durably persist reconnect for ${room.id}:`, error);
+    socket.emit('room-error', { message: 'Your reconnection could not yet be saved. Please retry shortly.' });
+    return;
+  }
+  matchmakingReservations.delete(player.id);
   const previousSocket = connectedPlayers.get(player.id);
   if (previousSocket && previousSocket !== socket.id) {
     const old = io.sockets.sockets.get(previousSocket);
@@ -542,14 +1442,13 @@ function resumePlayerRoom(socket) {
   connectedPlayers.set(player.id, socket.id);
   io.emit('arena-stats', getArenaStats());
   assignSocket(room, player, socket);
-  if (room.suspendedAfterRestart) {
-    const everyoneBack = room.players.length === 2 && room.players.every(seat => seat.connected);
-    if (everyoneBack) {
-      room.suspendedAfterRestart = false;
-      room.recoveryDeadline = null;
-      room.clock.activeColor = room.game.turn();
-      room.clock.lastTickAt = Date.now();
-    }
+  if (room.suspendedAfterRestart && room.players.length === 2 && room.players.every(seat => seat.connected)) {
+    room.suspendedAfterRestart = false;
+    room.recoveryDeadline = null;
+    room.clock.activeColor = room.game.turn();
+  }
+  if (room.startedAt && room.clock.activeColor && !room.suspendedAfterRestart) {
+    room.clock.lastTickAt = Date.now();
   }
   const opponent = room.players.find(seat => seat.id !== player.id);
   socket.emit('room-resumed', {
@@ -558,13 +1457,13 @@ function resumePlayerRoom(socket) {
     matchType: room.matchType, state: publicState(room)
   });
   emitRoomPresence(room);
-  persistRoom(room).catch(error => console.error('Could not persist reconnect:', error));
 }
 
 function authHttp(request, response, next) {
   const token = String(request.headers.authorization || '').replace(/^Bearer\s+/i, '');
   const playerId = verifyToken(token);
   if (!playerId) return response.status(401).json({ error: 'Your player session is missing or expired. Reconnect to create a new guest session.' });
+  if (deletingPlayerIds.has(playerId)) return response.status(423).json({ error: 'Account deletion is in progress. Please retry shortly.' });
   request.playerId = playerId;
   request.player = getPlayer(playerId);
   next();
@@ -576,6 +1475,15 @@ function authDeleteHttp(request, response, next) {
   const token = String(request.headers.authorization || '').replace(/^Bearer\s+/i, '');
   const playerId = verifyToken(token, { allowDeletedPlayer: true });
   if (!playerId) return response.status(401).json({ error: 'Your player session is missing or expired. Sign in again and retry account deletion.' });
+  if (deletingPlayerIds.has(playerId)) return response.status(409).json({ error: 'An account deletion request is already being processed.' });
+  deletingPlayerIds.add(playerId);
+  let released = false;
+  const releaseDeletionGate = () => {
+    if (released) return;
+    released = true;
+    deletingPlayerIds.delete(playerId);
+  };
+  request.releaseDeletionGate = releaseDeletionGate;
   request.playerId = playerId;
   request.player = getPlayer(playerId);
   next();
@@ -597,7 +1505,7 @@ app.use((request, response, next) => {
 });
 
 app.get('/health', (_request, response) => response.json({
-  ok: true, service: 'Chess Knockz multiplayer service', version: '0.6.0',
+  ok: true, service: 'Chess Knockz multiplayer service', version: '0.6.1',
   storage: storageMode, activeRooms: [...rooms.values()].filter(room => !room.ended).length,
   queuedPlayers: matchmakingQueue.size, connectedPlayers: connectedPlayers.size
 }));
@@ -748,65 +1656,94 @@ app.patch('/api/me', authHttp, async (request, response) => {
 app.delete('/api/me', authDeleteHttp, async (request, response) => {
   const playerId = request.playerId;
   const player = request.player;
+  let releaseRoomDeletionLocks = () => {};
+  try {
+    matchmakingQueue.delete(playerId);
+    releaseRoomDeletionLocks = await lockPlayerRoomsForDeletion(playerId);
 
-  // A previous successful request may have removed this player already.
-  if (!player) {
+    // A previous successful request may have removed this player already.
+    if (!player) {
+      try {
+        // Database cleanup is idempotent. Do it before mutating live memory so a
+        // failed retry leaves enough state for the next request to finish safely.
+        await deletePlayerRoomRecords(playerId);
+        await deletePlayerMatchRecords(playerId);
+        await deletePlayerPuzzleCompletions(playerId);
+        purgePlayerData(store, playerId);
+        await saveStore({ purgeBackup: true });
+      } catch (error) {
+        console.error('Account deletion retry persistence failed:', error);
+        return response.status(500).json({ error: 'Account deletion cleanup is incomplete. Please retry.' });
+      }
+      return response.json({ ok: true, alreadyDeleted: true });
+    }
+
+    const accountType = player.accountType || (player.passwordHash ? 'email' : 'guest');
+    if (accountType === 'firebase') {
+      const firebaseIdToken = String(request.headers['x-firebase-id-token'] || '');
+      if (!player.firebaseUid || !firebaseIdToken) {
+        return response.status(400).json({ error: 'A fresh Google sign-in token is required to delete this Google-linked account.' });
+      }
+      try {
+        await deleteFirebaseIdentity(firebaseIdToken, player.firebaseUid);
+      } catch (error) {
+        const status = Number.isInteger(error?.statusCode) ? error.statusCode : 502;
+        return response.status(status).json({ error: error?.message || 'Google account data could not be deleted. Please retry.' });
+      }
+    }
+
+    // Persist all destructive database changes before removing the live state.
+    // Each DELETE is idempotent, so a partial failure can be retried with the
+    // signed deletion token even if the Firebase identity has already been removed.
+    try {
+      await deletePlayerRoomRecords(playerId);
+      await deletePlayerMatchRecords(playerId);
+      await deletePlayerPuzzleCompletions(playerId);
+    } catch (error) {
+      console.error('Account deletion database cleanup failed:', error);
+      return response.status(500).json({ error: 'The linked identity may already be removed, but multiplayer data cleanup is incomplete. Retry account deletion to finish.' });
+    }
+
+    matchmakingQueue.delete(playerId);
+    for (const room of [...rooms.values()]) {
+      if (!room.players.some(seat => seat.id === playerId)) continue;
+      io.to(room.id).emit('room-closed', { message: 'This room has closed because a player deleted their account.' });
+      for (const seat of room.players) {
+        const socketId = connectedPlayers.get(seat.id);
+        if (socketId) {
+          const liveSocket = io.sockets.sockets.get(socketId);
+          if (liveSocket) {
+            liveSocket.data.room = undefined;
+            liveSocket.leave(room.id);
+          }
+        }
+      }
+      rooms.delete(room.id);
+      delete store.rooms[room.id];
+    }
+    const activeSocketId = connectedPlayers.get(playerId);
+    connectedPlayers.delete(playerId);
+    if (activeSocketId) io.sockets.sockets.get(activeSocketId)?.disconnect(true);
+
     purgePlayerData(store, playerId);
     try {
       await saveStore({ purgeBackup: true });
     } catch (error) {
-      console.error('Account deletion retry persistence failed:', error);
-      return response.status(500).json({ error: 'The account is marked deleted but the multiplayer store could not finish saving. Please retry or contact support.' });
+      console.error('Account deletion memory snapshot failed:', error);
+      return response.status(500).json({ error: 'Database cleanup completed, but the local account snapshot could not be saved. Retry account deletion.' });
     }
-    return response.json({ ok: true, alreadyDeleted: true });
-  }
 
-  const accountType = player.accountType || (player.passwordHash ? 'email' : 'guest');
-  if (accountType === 'firebase') {
-    const firebaseIdToken = String(request.headers['x-firebase-id-token'] || '');
-    if (!player.firebaseUid || !firebaseIdToken) {
-      return response.status(400).json({ error: 'A fresh Google sign-in token is required to delete this Google-linked account.' });
-    }
-    try {
-      await deleteFirebaseIdentity(firebaseIdToken, player.firebaseUid);
-    } catch (error) {
-      const status = Number.isInteger(error?.statusCode) ? error.statusCode : 502;
-      return response.status(status).json({ error: error?.message || 'Google account data could not be deleted. Please retry.' });
-    }
-  }
-
-  // Remove live matchmaking and rooms before deleting the player record.
-  matchmakingQueue.delete(playerId);
-  for (const room of [...rooms.values()]) {
-    if (!room.players.some(seat => seat.id === playerId)) continue;
-    io.to(room.id).emit('room-closed', { message: 'This room has closed because a player deleted their account.' });
-    for (const seat of room.players) {
-      const socketId = connectedPlayers.get(seat.id);
-      if (socketId) {
-        const liveSocket = io.sockets.sockets.get(socketId);
-        if (liveSocket) {
-          liveSocket.data.room = undefined;
-          liveSocket.leave(room.id);
-        }
-      }
-    }
-    rooms.delete(room.id);
-    delete store.rooms[room.id];
-  }
-  const activeSocketId = connectedPlayers.get(playerId);
-  connectedPlayers.delete(playerId);
-  if (activeSocketId) io.sockets.sockets.get(activeSocketId)?.disconnect(true);
-
-  purgePlayerData(store, playerId);
-  try {
-    await saveStore({ purgeBackup: true });
+    io.emit('arena-stats', getArenaStats());
+    response.json({ ok: true, deleted: true, accountType });
   } catch (error) {
-    console.error('Account deletion store write failed:', error);
-    return response.status(500).json({ error: 'The linked identity was removed, but the multiplayer data store could not finish saving the deletion. Contact support before retrying.' });
+    console.error('Account deletion failed before cleanup could finish:', error);
+    if (!response.headersSent && !response.writableEnded) {
+      response.status(500).json({ error: 'Account deletion could not safely complete. Please retry.' });
+    }
+  } finally {
+    releaseRoomDeletionLocks();
+    request.releaseDeletionGate?.();
   }
-
-  io.emit('arena-stats', getArenaStats());
-  response.json({ ok: true, deleted: true, accountType });
 });
 function getArenaStats() {
   return {
@@ -835,7 +1772,7 @@ app.post('/api/puzzles/complete', authHttp, async (request, response) => {
     return response.status(403).json({ error: 'Sign in with an Email or Google account to record leaderboard puzzle progress.' });
   }
   const puzzleId = request.body?.puzzleId;
-  if (typeof puzzleId !== 'string' || !puzzleId.trim() || puzzleId.length > 120 || /[\\u0000-\\u001f]/.test(puzzleId)) {
+  if (typeof puzzleId !== 'string' || !puzzleId.trim() || puzzleId.length > 120 || /[\u0000-\u001f]/.test(puzzleId)) {
     return response.status(400).json({ error: 'A valid puzzle ID is required.' });
   }
   const now = Date.now();
@@ -846,28 +1783,18 @@ app.post('/api/puzzles/complete', authHttp, async (request, response) => {
   recent.push(now);
   puzzleCompletionAttempts.set(request.playerId, recent);
 
-  if (!Array.isArray(request.player.completedPuzzleIds)) request.player.completedPuzzleIds = [];
-  const normalizedId = puzzleId.trim();
-  const alreadyRecorded = request.player.completedPuzzleIds.includes(normalizedId);
-  if (!alreadyRecorded) {
-    if (request.player.completedPuzzleIds.length >= 10000) {
-      return response.status(409).json({ error: 'Your puzzle completion history has reached its storage limit.' });
-    }
-    request.player.completedPuzzleIds.push(normalizedId);
-    request.player.updatedAt = new Date().toISOString();
-    try {
-      await saveStore();
-    } catch (error) {
-      request.player.completedPuzzleIds.pop();
-      console.error('Puzzle completion could not be saved:', error);
-      return response.status(500).json({ error: 'Puzzle progress could not be saved. Please retry.' });
-    }
+  try {
+    const result = await recordPuzzleCompletions(request.player, [puzzleId.trim()]);
+    response.json({
+      ok: true,
+      alreadyRecorded: result.recorded === 0,
+      puzzlesSolved: result.puzzlesSolved
+    });
+  } catch (error) {
+    if (error.statusCode === 409) return response.status(409).json({ error: error.message });
+    console.error('Puzzle completion could not be saved:', error);
+    response.status(500).json({ error: 'Puzzle progress could not be saved. Please retry.' });
   }
-  response.json({
-    ok: true,
-    alreadyRecorded,
-    puzzlesSolved: request.player.completedPuzzleIds.length
-  });
 });
 
 function getLeaderboardScope(request) {
@@ -921,12 +1848,6 @@ app.post('/api/puzzles/complete-batch', authHttp, async (request, response) => {
     const id = rawId.trim();
     if (!seen.has(id)) { seen.add(id); normalizedIds.push(id); }
   }
-  if (!Array.isArray(request.player.completedPuzzleIds)) request.player.completedPuzzleIds = [];
-  const currentIds = new Set(request.player.completedPuzzleIds);
-  const newIds = normalizedIds.filter(id => !currentIds.has(id));
-  if (request.player.completedPuzzleIds.length + newIds.length > 10000) {
-    return response.status(409).json({ error: 'Your puzzle completion history has reached its storage limit.' });
-  }
 
   const now = Date.now();
   const recent = (puzzleCompletionAttempts.get(request.playerId) || []).filter(time => now - time < 60_000);
@@ -934,25 +1855,20 @@ app.post('/api/puzzles/complete-batch', authHttp, async (request, response) => {
   recent.push(now);
   puzzleCompletionAttempts.set(request.playerId, recent);
 
-  if (newIds.length) {
-    const originalLength = request.player.completedPuzzleIds.length;
-    request.player.completedPuzzleIds.push(...newIds);
-    request.player.updatedAt = new Date().toISOString();
-    try { await saveStore(); }
-    catch (error) {
-      request.player.completedPuzzleIds.splice(originalLength);
-      console.error('Puzzle completion batch could not be saved:', error);
-      return response.status(500).json({ error: 'Puzzle progress could not be saved. It remains queued on the device and can be retried.' });
-    }
+  try {
+    const result = await recordPuzzleCompletions(request.player, normalizedIds);
+    response.json({
+      ok: true,
+      recorded: result.recorded,
+      alreadyRecorded: normalizedIds.length - result.recorded,
+      puzzlesSolved: result.puzzlesSolved,
+      player: publicPlayer(request.player)
+    });
+  } catch (error) {
+    if (error.statusCode === 409) return response.status(409).json({ error: error.message });
+    console.error('Puzzle completion batch could not be saved:', error);
+    response.status(500).json({ error: 'Puzzle progress could not be saved. It remains queued on the device and can be retried.' });
   }
-
-  response.json({
-    ok: true,
-    recorded: newIds.length,
-    alreadyRecorded: normalizedIds.length - newIds.length,
-    puzzlesSolved: request.player.completedPuzzleIds.length,
-    player: publicPlayer(request.player)
-  });
 });
 
 app.get('/api/leaderboard', (request, response) => {
@@ -992,8 +1908,21 @@ app.get('/api/leaderboard', (request, response) => {
   });
 });
 
-app.get('/api/matches', authHttp, (request, response) => {
+app.get('/api/matches', authHttp, async (request, response) => {
   const limit = Math.min(50, Math.max(1, Number(request.query.limit) || 20));
+  if (process.env.DATABASE_URL) {
+    try {
+      const result = await queryDatabase(`SELECT state
+        FROM public.chess_knockz_matches
+        WHERE state->'white'->>'id' = $1 OR state->'black'->>'id' = $1
+        ORDER BY completed_at DESC, match_id DESC
+        LIMIT $2`, [request.playerId, limit]);
+      return response.json({ matches: result.rows.map(row => row.state) });
+    } catch (error) {
+      console.error('Match history query failed:', error);
+      return response.status(503).json({ error: 'Match history is temporarily unavailable. Please retry.' });
+    }
+  }
   const matches = store.matches.filter(match => match.white?.id === request.playerId || match.black?.id === request.playerId).slice(-limit).reverse();
   response.json({ matches });
 });
@@ -1008,7 +1937,7 @@ const io = new Server(httpServer, {
 });
 io.use((socket, next) => {
   const playerId = verifyToken(socket.handshake.auth?.token);
-  if (!playerId) return next(new Error('Unauthorized player session.'));
+  if (!playerId || deletingPlayerIds.has(playerId)) return next(new Error('Unauthorized or deleting player session.'));
   socket.data.playerId = playerId;
   next();
 });
@@ -1031,7 +1960,7 @@ io.on('connection', socket => {
   function ensureNotQueued() { matchmakingQueue.delete(player.id); }
 
   socket.on('find-match', async payload => {
-    // search cooldown removed
+    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
     if (rooms.size >= MAX_ROOMS) return reject(socket, 'The online arena is at capacity. Try again shortly.');
     const occupiedRoom = playerRoom(player.id);
     if (occupiedRoom && occupiedRoom.status !== 'finished') return reject(socket, 'You are already in an active game.');
@@ -1042,7 +1971,7 @@ io.on('connection', socket => {
     const ratingState = getPlayerRatingState(player, ratingFormat);
     const rating = ratingState.rating;
     const candidate = [...matchmakingQueue.values()]
-      .filter(entry => entry.playerId !== player.id && entry.timeControl === timeControl && io.sockets.sockets.has(entry.socketId))
+      .filter(entry => entry.playerId !== player.id && !matchmakingReservations.has(entry.playerId) && !deletingPlayerIds.has(entry.playerId) && entry.timeControl === timeControl && io.sockets.sockets.has(entry.socketId))
       .map(entry => ({ ...entry, waited: now - entry.queuedAt }))
       .filter(entry => Math.abs(entry.rating - rating) <= Math.min(500, Math.max(60, Math.round(((Number(ratingState.rd) || 350) + (Number(entry.ratingDeviation) || 350)) / 4)) + Math.floor(entry.waited / 10_000) * 40))
       .sort((a, b) => a.queuedAt - b.queuedAt)[0];
@@ -1053,38 +1982,75 @@ io.on('connection', socket => {
     }
     const rivalSocket = io.sockets.sockets.get(candidate.socketId);
     const rival = getPlayer(candidate.playerId);
-    if (!rivalSocket || !rival) {
+    if (!rivalSocket || !rival || !rivalSocket.connected || !socket.connected) {
       matchmakingQueue.delete(candidate.playerId);
       return socket.emit('matchmaking-queued', { timeControl });
     }
-    matchmakingQueue.delete(candidate.playerId);
+    matchmakingReservations.add(candidate.playerId);
+    matchmakingReservations.add(player.id);
     const room = createRoom({
       matchType: 'public', timeControl,
       players: [
-        { id: rival.id, socketId: null, name: rival.name, color: 'w', connected: false, disconnectedAt: null },
-        { id: player.id, socketId: null, name: player.name, color: 'b', connected: false, disconnectedAt: null }
+        { id: rival.id, socketId: null, name: rival.name, color: 'w', connected: true, disconnectedAt: null },
+        { id: player.id, socketId: null, name: player.name, color: 'b', connected: true, disconnectedAt: null }
       ]
     });
-    assignSocket(room, room.players[0], rivalSocket);
-    assignSocket(room, room.players[1], socket);
-    for (const seat of room.players) {
-      const opponent = room.players.find(item => item.id !== seat.id);
-      const target = io.sockets.sockets.get(seat.socketId);
-      target?.emit('room-joined', {
-        room: room.id, matchId: room.matchId, color: seat.color,
-        fen: room.game.fen(), opponent: opponent.name, matchType: 'public', state: publicState(room)
-      });
+    try {
+      await persistRoom(room);
+      if (!rivalSocket.connected || !socket.connected ||
+          connectedPlayers.get(rival.id) !== rivalSocket.id ||
+          connectedPlayers.get(player.id) !== socket.id) {
+        for (const seat of room.players) {
+          const liveSocketId = connectedPlayers.get(seat.id);
+          const liveSocket = liveSocketId ? io.sockets.sockets.get(liveSocketId) : null;
+          seat.connected = Boolean(liveSocket?.connected);
+          seat.disconnectedAt = seat.connected ? null : Date.now();
+        }
+        await persistRoom(room);
+        matchmakingReservations.delete(candidate.playerId);
+        matchmakingReservations.delete(player.id);
+        return reject(socket, `Match ${room.id} was saved but a player disconnected. Reconnect to resume it.`);
+      }
+      matchmakingQueue.delete(candidate.playerId);
+      matchmakingQueue.delete(player.id);
+      matchmakingReservations.delete(candidate.playerId);
+      matchmakingReservations.delete(player.id);
+      assignSocket(room, room.players[0], rivalSocket);
+      assignSocket(room, room.players[1], socket);
+      room.clock.lastTickAt = Date.now();
+      for (const seat of room.players) {
+        const opponent = room.players.find(item => item.id !== seat.id);
+        const target = io.sockets.sockets.get(seat.socketId);
+        target?.emit('room-joined', {
+          room: room.id, matchId: room.matchId, color: seat.color,
+          fen: room.game.fen(), opponent: opponent.name, matchType: 'public', state: publicState(room)
+        });
+      }
+      emitRoomPresence(room);
+    } catch (error) {
+      if (!isAmbiguousMovePersistenceError(error)) {
+        rooms.delete(room.id);
+        matchmakingReservations.delete(candidate.playerId);
+        matchmakingReservations.delete(player.id);
+        matchmakingQueue.set(candidate.playerId, candidate);
+        matchmakingQueue.set(player.id, { playerId: player.id, socketId: socket.id, name: player.name, rating, ratingDeviation: ratingState.rd, timeControl, queuedAt: now });
+      }
+      console.error(`Matchmaking room ${room.id} could not be durably created:`, error);
+      const message = isAmbiguousMovePersistenceError(error)
+        ? `Match ${room.id} is awaiting database recovery. Reconnect shortly; do not start another match.`
+        : 'The match could not be safely saved. Please search again.';
+      reject(socket, message);
+      rivalSocket.emit('room-error', { message });
     }
-    emitRoomPresence(room);
-    await persistRoom(room);
   });
 
-  socket.on('cancel-match', () => {
+  socket.on('cancel-match' , () => {
+    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
     if (matchmakingQueue.delete(player.id)) socket.emit('matchmaking-cancelled');
   });
 
   socket.on('create-room', async payload => {
-    ensureNotQueued();
+    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
     if (!actionAllowed({ roomActionTimesByPlayer: socket.data.playerActionTimes }, player.id, 5)) return reject(socket, 'Please wait before creating another room.');
     if (rooms.size >= MAX_ROOMS) return reject(socket, 'The private-room service is at capacity.');
     const occupiedRoom = playerRoom(player.id);
@@ -1092,84 +2058,283 @@ io.on('connection', socket => {
     const timeControl = Object.hasOwn(TIME_CONTROLS, payload?.timeControl) ? payload.timeControl : '5+0';
     const room = createRoom({
       matchType: 'private', timeControl,
-      players: [{ id: player.id, socketId: null, name: player.name, color: 'w', connected: false, disconnectedAt: null }]
+      players: [{ id: player.id, socketId: null, name: player.name, color: 'w', connected: true, disconnectedAt: null }]
     });
-    assignSocket(room, room.players[0], socket);
-    socket.emit('room-joined', {
-      room: room.id, matchId: room.matchId, color: 'w', fen: room.game.fen(),
-      opponent: 'Waiting for player', matchType: 'private', state: publicState(room)
-    });
-    await persistRoom(room);
+    try {
+      await persistRoom(room);
+      if (!socket.connected || connectedPlayers.get(player.id) !== socket.id) {
+        room.players[0].connected = false;
+        room.players[0].disconnectedAt = Date.now();
+        await persistRoom(room);
+        return reject(socket, 'Your connection changed while creating the room. Reconnect to retrieve your room.');
+      }
+      assignSocket(room, room.players[0], socket);
+      socket.emit('room-joined', {
+        room: room.id, matchId: room.matchId, color: 'w', fen: room.game.fen(),
+        opponent: 'Waiting for player', matchType: 'private', state: publicState(room)
+      });
+    } catch (error) {
+      if (!isAmbiguousMovePersistenceError(error)) rooms.delete(room.id);
+      console.error(`Private room ${room.id} could not be durably created:`, error);
+      reject(socket, isAmbiguousMovePersistenceError(error)
+        ? `Room ${room.id} is awaiting database recovery. Reconnect shortly.`
+        : 'The room could not be safely saved. Please retry.');
+    }
   });
 
   socket.on('join-room', async payload => {
-    ensureNotQueued();
+    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
     if (!actionAllowed({ roomActionTimesByPlayer: socket.data.playerActionTimes }, player.id, 8)) return reject(socket, 'Please wait before trying another room code.');
     const id = String(payload?.room || '').trim().toUpperCase();
+    if (deletingRoomIds.has(id)) return reject(socket, 'This room is closing because a player is deleting their account.');
     if (!/^[A-Z0-9]{8}$/.test(id)) return reject(socket, 'Enter a valid 8-character room code.');
     const room = rooms.get(id);
     if (!room || room.matchType !== 'private' || room.ended || room.players.length >= 2) return reject(socket, 'Room not found, expired or full.');
     if (room.players.some(seat => seat.id === player.id)) return reject(socket, 'You already own this room.');
     const occupiedRoom = playerRoom(player.id);
     if (occupiedRoom && occupiedRoom.id !== room.id && occupiedRoom.status !== 'finished') return reject(socket, 'Leave your current game before joining another room.');
+    if (!socket.connected || connectedPlayers.get(player.id) !== socket.id) return reject(socket, 'Your connection changed. Please reconnect and try again.');
     const host = room.players[0];
-    room.players.push({ id: player.id, socketId: null, name: player.name, color: 'b', connected: false, disconnectedAt: null });
-    room.status = 'active'; room.startedAt = Date.now(); room.clock.activeColor = 'w'; room.clock.lastTickAt = Date.now();
+    const previous = {
+      players: room.players.slice(), status: room.status, startedAt: room.startedAt,
+      clock: { ...room.clock }, suspendedAfterRestart: room.suspendedAfterRestart,
+      recoveryDeadline: room.recoveryDeadline,
+    };
+    room.players.push({ id: player.id, socketId: null, name: player.name, color: 'b', connected: true, disconnectedAt: null });
+    room.status = 'active';
+    room.startedAt = Date.now();
+    room.clock.activeColor = 'w';
+    room.clock.lastTickAt = null;
     room.suspendedAfterRestart = false;
-    assignSocket(room, room.players[1], socket);
-    socket.emit('room-joined', {
-      room: room.id, matchId: room.matchId, color: 'b', fen: room.game.fen(),
-      opponent: host.name, matchType: 'private', state: publicState(room)
-    });
-    const hostSocket = io.sockets.sockets.get(host.socketId);
-    hostSocket?.emit('player-joined', { name: player.name });
-    emitRoomPresence(room);
-    await persistRoom(room);
+    room.recoveryDeadline = null;
+    try {
+      await persistRoom(room);
+      if (!socket.connected || connectedPlayers.get(player.id) !== socket.id) {
+        Object.assign(room, previous);
+        room.players = previous.players;
+        await persistRoom(room);
+        return reject(socket, 'Your connection changed while joining. Please reconnect and try again.');
+      }
+      assignSocket(room, room.players[1], socket);
+      room.clock.lastTickAt = Date.now();
+      socket.emit('room-joined', {
+        room: room.id, matchId: room.matchId, color: 'b', fen: room.game.fen(),
+        opponent: host.name, matchType: 'private', state: publicState(room)
+      });
+      const hostSocket = io.sockets.sockets.get(host.socketId);
+      hostSocket?.emit('player-joined', { name: player.name });
+      emitRoomPresence(room);
+    } catch (error) {
+      if (!isAmbiguousMovePersistenceError(error)) {
+        Object.assign(room, previous);
+        room.players = previous.players;
+        try { await persistRoom(room); } catch (rollbackError) {
+          console.error(`Room ${room.id} rollback after failed join also failed:`, rollbackError);
+        }
+      }
+      console.error(`Private room ${room.id} could not durably accept a guest:`, error);
+      reject(socket, isAmbiguousMovePersistenceError(error)
+        ? `Your join to room ${room.id} is awaiting database recovery. Reconnect shortly.`
+        : 'The room could not safely save your join. Please retry.');
+    }
   });
 
   socket.on('move', async payload => {
+    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
+    if (shuttingDown) return reject(socket, 'The game server is restarting. Please reconnect shortly.');
     const roomId = String(payload?.room || '').toUpperCase();
-    const room = rooms.get(roomId);
-    const seat = findPlayer(room, socket);
-    if (!room || socket.data.room !== roomId || !seat) return reject(socket, 'Room not found.');
-    if (room.players.length !== 2 || !room.startedAt) return reject(socket, 'Waiting for your opponent.', room);
-    if (room.ended || room.game.isGameOver()) return reject(socket, 'This game has already ended.', room);
-    if (room.suspendedAfterRestart) return reject(socket, 'Both players must reconnect before the game resumes.', room);
-    const now = Date.now();
-    const expiredWinner = applyClockTick(room, now);
-    if (expiredWinner) {
-      await finishRoom(room, { winnerColor: expiredWinner, result: 'Timeout', termination: 'timeout', message: `${expiredWinner === 'w' ? 'White' : 'Black'} wins on time.` });
-      return;
+    let completion = null;
+    const moveReceivedAt = Date.now(); // CHESS_KNOCKZ_MOVE_LATENCY_DIAGNOSTICS_V1
+    try {
+      await queueRoomMoveOperation(roomId, async () => {
+        const operationStartedAt = Date.now();
+        const room = rooms.get(roomId);
+        const seat = findPlayer(room, socket);
+        if (!room || socket.data.room !== roomId || !seat) return reject(socket, 'Room not found.');
+        if (room.players.length !== 2 || !room.startedAt) return reject(socket, 'Waiting for your opponent.', room);
+        if (room.pendingMovePersistence) {
+          socket.emit('room-error', { message: 'The previous move is still being verified. Please wait for its confirmation before moving again.' });
+          return;
+        }
+        if (room.ended || room.game.isGameOver() || room.completionPending) return reject(socket, 'This game has already ended or is awaiting result confirmation.', room);
+        if (room.suspendedAfterRestart) return reject(socket, 'Both players must reconnect before the game resumes.', room);
+
+        const from = String(payload?.from || '');
+        const to = String(payload?.to || '');
+        const promotion = String(payload?.promotion || 'q').toLowerCase();
+        if (!/^[a-h][1-8]$/.test(from) || !/^[a-h][1-8]$/.test(to) || !['q', 'r', 'b', 'n'].includes(promotion)) {
+          return reject(socket, 'Invalid move format.', room);
+        }
+               const suppliedEventId = String(payload?.eventId ?? payload?.moveId ?? '').trim();
+        if (suppliedEventId && !/^[A-Za-z0-9:_-]{8,128}$/.test(suppliedEventId)) {
+          return reject(socket, 'Invalid move event identifier.', room);
+        }
+        const eventId = suppliedEventId || randomUUID();
+
+        // Idempotency check: first consult IDs retained in the room snapshot,
+        // then the active move log (which is pruned only after a newer snapshot).
+        let previousEvent = (room.recentMoveEvents || []).find(item => item.eventId === eventId) || null;
+        if (!previousEvent && process.env.DATABASE_URL) previousEvent = await getExistingMoveEvent(room.matchId, eventId);
+        if (previousEvent) {
+          const priorPly = Number(previousEvent.ply);
+          const currentPly = room.game.history().length;
+          if (!Number.isInteger(priorPly) || priorPly < 1) {
+            return reject(socket, 'The saved move receipt is invalid. Please reconnect.', room);
+          }
+          if (priorPly === currentPly + 1) {
+            const movingPiece = room.game.get(from);
+            const requestedUci = requestedMoveToUci(from, to, promotion, movingPiece?.type);
+            if ((previousEvent.moveUci || previousEvent.move_uci) &&
+                (previousEvent.moveUci || previousEvent.move_uci) !== requestedUci) {
+              return reject(socket, 'This move identifier was already used for a different move.', room);
+            }
+            const replayed = room.game.move({ from, to, promotion });
+            if (!replayed || moveToUci(replayed) !== requestedUci ||
+                (previousEvent.san && replayed.san !== previousEvent.san)) {
+              return reject(socket, 'The saved move cannot be safely reconciled. Please reconnect.', room);
+            }
+            if (Number.isFinite(Number(previousEvent.white_ms))) room.clock.wMs = Math.max(0, Number(previousEvent.white_ms));
+            if (Number.isFinite(Number(previousEvent.black_ms))) room.clock.bMs = Math.max(0, Number(previousEvent.black_ms));
+            room.clock.activeColor = room.game.turn();
+            room.clock.lastTickAt = Date.now();
+            room.lastPersistedPly = priorPly;
+            room.recentMoveEvents = [...(room.recentMoveEvents || []), {
+              ply: priorPly, eventId, moveUci: requestedUci,
+            }].slice(-64);
+          } else if (priorPly <= currentPly) {
+            const recordedMove = room.game.history({ verbose: true })[priorPly - 1];
+            const requestedUci = requestedMoveToUci(from, to, promotion, recordedMove?.piece);
+            if (!recordedMove ||
+                ((previousEvent.moveUci || previousEvent.move_uci) &&
+                 (previousEvent.moveUci || previousEvent.move_uci) !== requestedUci) ||
+                moveToUci(recordedMove) !== requestedUci ||
+                (previousEvent.san && recordedMove.san !== previousEvent.san)) {
+              return reject(socket, 'This move receipt does not match the current board history. Please reconnect.', room);
+            }
+          } else {
+            return reject(socket, 'A previous move is not present in the current board state. Please reconnect.', room);
+          }
+          emitState(room);
+          syncClock(room);
+          socket.emit('move-accepted', { eventId, ply: priorPly, durable: true, duplicate: true });
+          const recoveredTerminal = terminalOutcomeForGame(room.game);
+          if (recoveredTerminal) completion = recoveredTerminal;
+          return;
+        }
+
+        const now = Date.now();
+        const expiredWinner = applyClockTick(room, now);
+        if (expiredWinner) {
+          completion = {
+            winnerColor: expiredWinner,
+            result: 'Timeout',
+            termination: 'timeout',
+            message: `${expiredWinner === 'w' ? 'White' : 'Black'} wins on time.`,
+          };
+          return;
+        }
+        if (room.game.turn() !== seat.color) return reject(socket, 'It is not your turn.', room);
+
+        const clockBeforeMove = { ...room.clock };
+        const previousDrawOffer = room.drawOfferBy;
+        const previousRematchRequests = new Set(room.rematchRequests);
+        let move;
+        try { move = room.game.move({ from, to, promotion }); } catch { return reject(socket, 'Illegal move.', room); }
+        if (!move) return reject(socket, 'Illegal move.', room);
+        const validationCompletedAt = Date.now();
+        const clockKey = seat.color === 'w' ? 'wMs' : 'bMs';
+        room.clock[clockKey] += room.clock.incrementMs;
+        room.clock.activeColor = room.game.turn();
+        room.clock.lastTickAt = now;
+        room.drawOfferBy = null;
+        room.rematchRequests.clear();
+
+        const persistenceStartedAt = Date.now();
+        try {
+          if (process.env.DATABASE_URL) {
+            await persistMoveEvent(room, move, eventId);
+          } else {
+            await persistRoom(room, { skipMoveQueue: true });
+          }
+        } catch (error) {
+          console.error(`Move persistence failed for ${room.matchId}:`, error);
+          if (process.env.DATABASE_URL && isAmbiguousMovePersistenceError(error)) {
+            // The database may have committed the INSERT but the acknowledgement
+            // may have been lost. Do not roll the board back and risk diverging
+            // from PostgreSQL. Freeze this room and retry the same event ID.
+            room.pendingMovePersistence = {
+              eventId, playerId: seat.id, from, to, promotion: move.promotion || '',
+              san: move.san, createdAt: now, retryAt: Date.now() + 1_000,
+              retryCount: 0, retryPromise: null,
+            };
+            room.clock.activeColor = null;
+            room.clock.lastTickAt = null;
+            socket.emit('room-error', {
+              message: 'Your move is being verified with the database. This game is temporarily paused; do not submit another move until confirmation arrives.',
+            });
+            return;
+          }
+          // A deterministic SQL rejection means the INSERT did not commit.
+          // Undo the board move while charging the time spent before submission.
+          room.game.undo();
+          room.clock = clockBeforeMove;
+          room.drawOfferBy = previousDrawOffer;
+          room.rematchRequests = previousRematchRequests;
+          return reject(socket, 'Move could not be safely saved. Please try again.', room);
+        }
+
+        if (process.env.CHESS_MOVE_DIAGNOSTICS === 'true') {
+          room.lastMoveDiagnostics = {
+            eventId,
+            queueWaitMs: Math.max(0, operationStartedAt - moveReceivedAt),
+            validationMs: Math.max(0, validationCompletedAt - operationStartedAt),
+            persistenceMs: Math.max(0, Date.now() - persistenceStartedAt),
+            serverTotalMs: Math.max(0, Date.now() - moveReceivedAt),
+            persistedAt: Date.now(),
+          };
+          console.info('[ChessKnockz move latency]', JSON.stringify({
+            roomId, matchId: room.matchId, ...room.lastMoveDiagnostics,
+          }));
+        }
+        emitState(room);
+        syncClock(room, now);
+        socket.emit('move-accepted', {
+          eventId,
+          ply: room.game.history().length,
+          durable: true,
+          duplicate: false,
+        });
+
+        const terminal = terminalOutcomeForGame(room.game);
+        if (terminal) {
+          completion = {
+            ...terminal,
+            message: terminal.termination === 'checkmate'
+              ? `${seat.name} delivered checkmate.`
+              : terminal.message,
+          };
+          return;
+        }
+
+        if (process.env.DATABASE_URL && room.game.history().length - (room.lastSnapshotPly || 0) >= SNAPSHOT_INTERVAL_PLIES) {
+          await persistRoom(room, { skipMoveQueue: true }).catch(error => {
+            // The move event is already durable; this only delays compaction.
+            console.error(`Room snapshot compaction failed for ${room.matchId}:`, error);
+          });
+        }
+      });
+      if (completion) await finishRoom(rooms.get(roomId), completion);
+    } catch (error) {
+      console.error(`Move handler failed for room ${roomId}:`, error);
+      const room = rooms.get(roomId);
+      reject(socket, 'The move could not be confirmed. Please reconnect and verify the board.', room || null);
     }
-    if (room.game.turn() !== seat.color) return reject(socket, 'It is not your turn.', room);
-    const from = String(payload?.from || '');
-    const to = String(payload?.to || '');
-    const promotion = String(payload?.promotion || 'q').toLowerCase();
-    if (!/^[a-h][1-8]$/.test(from) || !/^[a-h][1-8]$/.test(to) || !['q', 'r', 'b', 'n'].includes(promotion)) return reject(socket, 'Invalid move format.', room);
-    let move;
-    try { move = room.game.move({ from, to, promotion }); } catch { return reject(socket, 'Illegal move.', room); }
-    if (!move) return reject(socket, 'Illegal move.', room);
-    const clockKey = seat.color === 'w' ? 'wMs' : 'bMs';
-    room.clock[clockKey] += room.clock.incrementMs;
-    room.clock.activeColor = room.game.turn();
-    room.clock.lastTickAt = now;
-    room.drawOfferBy = null;
-    room.rematchRequests.clear();
-    if (room.game.isCheckmate()) {
-      await finishRoom(room, { winnerColor: seat.color, result: 'Checkmate', termination: 'checkmate', message: `${seat.name} delivered checkmate.` });
-      return;
-    }
-    if (room.game.isDraw() || room.game.isStalemate()) {
-      await finishRoom(room, { winnerColor: null, result: 'Draw', termination: room.game.isStalemate() ? 'stalemate' : 'draw', message: 'The game ended in a draw.' });
-      return;
-    }
-    await persistRoom(room);
-    emitState(room);
-    syncClock(room, now);
   });
 
   socket.on('chat', payload => {
+    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
     const roomId = String(payload?.room || '').toUpperCase();
+    if (deletingRoomIds.has(roomId)) return reject(socket, 'This room is closing because a player is deleting their account.');
     const room = rooms.get(roomId);
     const seat = findPlayer(room, socket);
     if (!room || socket.data.room !== roomId || !seat || typeof payload?.text !== 'string') return;
@@ -1183,7 +2348,9 @@ io.on('connection', socket => {
   });
 
   socket.on('offer-draw', payload => {
+    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
     const roomId = String(payload?.room || '').toUpperCase();
+    if (deletingRoomIds.has(roomId)) return reject(socket, 'This room is closing because a player is deleting their account.');
     const room = rooms.get(roomId);
     const seat = findPlayer(room, socket);
     if (!room || socket.data.room !== roomId || !seat || room.players.length !== 2 || room.ended) return;
@@ -1197,7 +2364,9 @@ io.on('connection', socket => {
   });
 
   socket.on('draw-response', async payload => {
+    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
     const roomId = String(payload?.room || '').toUpperCase();
+    if (deletingRoomIds.has(roomId)) return reject(socket, 'This room is closing because a player is deleting their account.');
     const room = rooms.get(roomId);
     const seat = findPlayer(room, socket);
     if (!room || socket.data.room !== roomId || !seat || !room.drawOfferBy || room.drawOfferBy === player.id || room.ended) return;
@@ -1211,24 +2380,60 @@ io.on('connection', socket => {
   });
 
   socket.on('rematch', async payload => {
+    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
+    if (shuttingDown) return reject(socket, 'The game server is restarting. Please reconnect shortly.');
     const roomId = String(payload?.room || '').toUpperCase();
-    const room = rooms.get(roomId);
-    if (!room || socket.data.room !== roomId || !findPlayer(room, socket) || room.players.length !== 2 || !room.ended) return reject(socket, 'Finish the current game before requesting a rematch.');
-    room.rematchRequests.add(player.id);
-    io.to(roomId).emit('rematch-status', { accepted: room.rematchRequests.size, total: 2 });
-    if (room.rematchRequests.size === 2) {
-      room.game = new Chess(); room.matchId = randomUUID(); room.ended = false; room.result = null; room.termination = null;
-      room.status = 'active'; room.completedAt = null; room.startedAt = Date.now();
-      room.clock = newClock(room.timeControl, 'w'); room.clock.lastTickAt = Date.now();
-      room.drawOfferBy = null; room.rematchRequests.clear();
-      await persistRoom(room);
-      io.to(roomId).emit('state', publicState(room));
-      io.to(roomId).emit('rematch-started');
+    if (deletingRoomIds.has(roomId)) return reject(socket, 'This room is closing because a player is deleting their account.');
+    try {
+      await queueRoomMoveOperation(roomId, async () => {
+        const room = rooms.get(roomId);
+        if (!room || socket.data.room !== roomId || !findPlayer(room, socket) || room.players.length !== 2 || !room.ended) {
+          return reject(socket, 'Finish the current game before requesting a rematch.');
+        }
+        room.rematchRequests.add(player.id);
+        io.to(roomId).emit('rematch-status', { accepted: room.rematchRequests.size, total: 2 });
+        if (room.rematchRequests.size !== 2) return;
+
+        const previousStoredSnapshot = store.rooms[roomId];
+        const previous = {
+          game: room.game, matchId: room.matchId, ended: room.ended, result: room.result,
+          termination: room.termination, status: room.status, completedAt: room.completedAt,
+          startedAt: room.startedAt, clock: { ...room.clock }, lastSnapshotPly: room.lastSnapshotPly,
+          lastPersistedPly: room.lastPersistedPly, recentMoveEvents: [...(room.recentMoveEvents || [])],
+          completionPending: room.completionPending, completionPromise: room.completionPromise,
+          completionRetryAt: room.completionRetryAt, completionRetryCount: room.completionRetryCount,
+          drawOfferBy: room.drawOfferBy, rematchRequests: new Set(room.rematchRequests),
+        };
+        room.game = new Chess(); room.matchId = randomUUID(); room.ended = false; room.result = null; room.termination = null;
+        room.status = 'active'; room.completedAt = null; room.startedAt = Date.now();
+        room.clock = newClock(room.timeControl, 'w'); room.clock.lastTickAt = Date.now();
+        room.lastSnapshotPly = 0; room.lastPersistedPly = 0; room.recentMoveEvents = [];
+        room.completionPending = null; room.completionPromise = null; room.completionRetryAt = 0; room.completionRetryCount = 0;
+        room.drawOfferBy = null; room.rematchRequests.clear();
+        try {
+          await persistRoom(room, { skipMoveQueue: true });
+        } catch (error) {
+          Object.assign(room, previous);
+          room.rematchRequests = previous.rematchRequests;
+          if (previousStoredSnapshot) store.rooms[roomId] = previousStoredSnapshot;
+          else delete store.rooms[roomId];
+          console.error(`Rematch persistence failed for ${room.id}:`, error);
+          reject(socket, 'The rematch could not be saved. The previous result has been preserved.', room);
+          return;
+        }
+        io.to(roomId).emit('state', publicState(room));
+        io.to(roomId).emit('rematch-started');
+      });
+    } catch (error) {
+      console.error(`Rematch operation failed for ${roomId}:`, error);
+      reject(socket, 'The rematch could not be safely started. Please retry.');
     }
   });
 
   socket.on('resign', async payload => {
+    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
     const roomId = String(payload?.room || '').toUpperCase();
+    if (deletingRoomIds.has(roomId)) return reject(socket, 'This room is closing because a player is deleting their account.');
     const room = rooms.get(roomId);
     const seat = findPlayer(room, socket);
     if (!room || socket.data.room !== roomId || !seat || room.players.length !== 2 || room.ended) return reject(socket, 'Resignation is unavailable for this game.');
@@ -1237,7 +2442,9 @@ io.on('connection', socket => {
   });
 
   socket.on('leave-room', async () => {
+    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
     const roomId = socket.data.room;
+    if (deletingRoomIds.has(roomId)) return reject(socket, 'This room is closing because a player is deleting their account.');
     const room = rooms.get(roomId);
     const seat = findPlayer(room, socket);
     if (room && seat) {
@@ -1245,7 +2452,7 @@ io.on('connection', socket => {
         const winnerColor = seat.color === 'w' ? 'b' : 'w';
         await finishRoom(room, { winnerColor, result: 'Resignation', termination: 'left-game', message: `${seat.name} left the game.` });
       } else {
-        rooms.delete(room.id); delete store.rooms[room.id]; await saveStore();
+        await deletePersistedRoom(room.id);
       }
     }
     socket.leave(roomId);
@@ -1259,17 +2466,22 @@ io.on('connection', socket => {
       io.emit('arena-stats', getArenaStats());
     }
     matchmakingQueue.delete(player.id);
+    if (deletingPlayerIds.has(player.id)) return;
     const room = rooms.get(socket.data.room);
     const seat = room?.players.find(item => item.id === player.id && item.socketId === socket.id);
     if (!room || !seat) return;
     seat.socketId = null; seat.connected = false; seat.disconnectedAt = Date.now();
-    emitRoomPresence(room);
     await persistRoom(room).catch(error => console.error('Could not persist disconnect:', error));
+    emitRoomPresence(room);
   });
 });
 
 // One-second authoritative clock broadcasts and disconnect-grace adjudication.
-setInterval(async () => {
+let maintenanceRunning = false;
+const maintenanceTimer = setInterval(async () => {
+  if (maintenanceRunning || shuttingDown) return;
+  maintenanceRunning = true;
+  try {
   const now = Date.now();
   if (now - lastGuestLimitCleanup > 10 * 60 * 1000) {
     for (const [ip, attempts] of guestSessionAttempts) {
@@ -1279,11 +2491,22 @@ setInterval(async () => {
     lastGuestLimitCleanup = now;
   }
   for (const room of rooms.values()) {
+    if (deletingRoomIds.has(room.id)) continue;
+    if (room.pendingMovePersistence) {
+      const recovered = await retryPendingMovePersistence(room);
+      if (!recovered) continue;
+    }
+    if (room.completionPending && !room.ended) {
+      if (!room.completionPromise && now >= (room.completionRetryAt || 0)) {
+        await finishRoom(room, room.completionPending);
+      }
+      continue;
+    }
     if (room.status === 'finished' && room.completedAt && now - room.completedAt > 2 * 60 * 60 * 1000) {
-      rooms.delete(room.id); delete store.rooms[room.id]; continue;
+      await deletePersistedRoom(room.id); continue;
     }
     if (room.status === 'waiting' && now - room.createdAt > WAITING_ROOM_TTL_MS) {
-      rooms.delete(room.id); delete store.rooms[room.id]; continue;
+      await deletePersistedRoom(room.id); continue;
     }
     if (room.ended || !room.startedAt) continue;
     if (room.suspendedAfterRestart) {
@@ -1296,7 +2519,7 @@ setInterval(async () => {
           message: `${disconnectedSeat?.name || 'Your opponent'} did not reconnect after the server restarted.`
         }).catch(error => console.error(error));
       } else if (room.players.length === 2 && connectedSeats.length === 0 && room.recoveryDeadline && now - room.recoveryDeadline > WAITING_ROOM_TTL_MS) {
-        rooms.delete(room.id); delete store.rooms[room.id];
+        await deletePersistedRoom(room.id);
       }
       continue;
     }
@@ -1317,22 +2540,45 @@ setInterval(async () => {
     }
   }
   // Expired waiting rooms are removed from the durable snapshot in batches.
-  if (now % 30_000 < 1_000) await saveStore().catch(error => console.error('Periodic store flush failed:', error));
+  if (now - lastPeriodicSaveAt >= 30_000) {
+    // The old modulo window stayed true for about one second, triggering ~4 full writes.
+    lastPeriodicSaveAt = now;
+    try {
+      // In normalized PostgreSQL mode, the main store no longer contains room
+      // snapshots. Checkpoint active clocks in compact batches instead.
+      if (process.env.DATABASE_URL) await persistActiveRoomClockCheckpoints();
+      await saveStore();
+    } catch (error) {
+      // Retry after about five seconds instead of spamming PostgreSQL every 250 ms.
+      lastPeriodicSaveAt = now - 25_000;
+      console.error('Periodic store flush failed:', error);
+    }
+  }
+  } catch (error) {
+    console.error('Maintenance cycle failed:', error);
+  } finally {
+    maintenanceRunning = false;
+  }
 }, 250);
 
 async function start() {
   await loadStore();
   const port = Number(process.env.PORT || 3001);
   httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`Chess Knockz multiplayer service v0.6.0 listening on ${port}`);
+    console.log(`Chess Knockz multiplayer service v0.6.1 listening on ${port}`);
     console.log(`Persistence: ${storageMode}${databaseClient ? ' (database lock held; one instance only)' : ` (${storeFile})`}`);
   });
 }
 
 async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearInterval(maintenanceTimer);
   console.log('Saving Chess Knockz multiplayer data…');
   try {
+    await Promise.all([...roomMoveQueues.values()].map(operation => operation.catch(() => {})));
     const now = Date.now();
+    const roomsToPersist = [];
     for (const room of rooms.values()) {
       if (!room.ended && room.startedAt && !room.suspendedAfterRestart) {
         const timeoutWinner = applyClockTick(room, now);
@@ -1344,14 +2590,16 @@ async function shutdown() {
           room.clock.lastTickAt = null;
           room.suspendedAfterRestart = true;
           store.rooms[room.id] = serializeRoom(room);
+          if (process.env.DATABASE_URL) roomsToPersist.push(persistRoom(room));
         }
       }
     }
+    if (databaseClient && roomsToPersist.length) await Promise.all(roomsToPersist);
     await saveStore();
   } catch (error) { console.error('Final save failed:', error); }
   io.close(async () => {
-    if (databaseClient) {
-      await databaseClient.query('SELECT pg_advisory_unlock($1::bigint)', [DATABASE_LOCK_ID]).catch(() => {});
+    if (process.env.DATABASE_URL) {
+      await queryDatabase('SELECT pg_advisory_unlock($1::bigint)', [DATABASE_LOCK_ID]).catch(() => {});
       await databaseClient.end().catch(error => console.error('PostgreSQL close failed:', error));
       databaseClient = null;
     }
