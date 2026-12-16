@@ -22,11 +22,24 @@ test('room snapshot is published to memory only after durable PostgreSQL upsert'
   assert.match(body, /SELECT state FROM public\.chess_knockz_rooms WHERE room_id = \$1/);
 });
 
-test('matchmaking persists before room acknowledgements and reserves queue candidates', () => {
-  const body = section("socket.on('find-match'", "socket.on('cancel-match'");
-  assert.match(body, /matchmakingReservations\.add\(candidate\.playerId\)/);
-  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf("target?.emit('room-joined'"));
-  assert.ok(body.indexOf('await persistRoom(room)') < body.indexOf('assignSocket(room'));
+test('matchmaking enqueues for the shared processor and durable pairing reserves candidates', () => {
+  const handler = section("socket.on('find-match'", "socket.on('cancel-match'");
+  assert.match(handler, /matchmakingQueue\.set\(player\.id, entry\)/);
+  assert.match(handler, /processMatchmakingQueue\(\)/);
+  const pairing = section('async function createPublicMatchFromQueue(', 'async function processMatchmakingQueue(');
+  assert.match(pairing, /matchmakingReservations\.add\(first\.playerId\)/);
+  assert.match(pairing, /matchmakingReservations\.add\(second\.playerId\)/);
+  assert.ok(pairing.indexOf('await persistRoom(room)') < pairing.indexOf("target.emit('room-joined'"));
+  assert.ok(pairing.indexOf('await persistRoom(room)') < pairing.indexOf('assignSocket(room'));
+});
+
+test('failed public room delivery enters reconnect recovery and releases only temporary reservations', () => {
+  const pairing = section('async function createPublicMatchFromQueue(', 'async function processMatchmakingQueue(');
+  assert.match(pairing, /room\.suspendedAfterRestart = true/);
+  assert.match(pairing, /room\.recoveryDeadline = recoveryAt \+ RECONNECT_GRACE_MS/);
+  assert.match(pairing, /matchmakingReservations\.delete\(first\.playerId\)/);
+  assert.match(pairing, /matchmakingReservations\.delete\(second\.playerId\)/);
+  assert.match(pairing, /retrySearchIfNoRoom = ambiguous && !initialSnapshotDurable/);
 });
 
 test('private room creation persists before assigning socket or acknowledging', () => {

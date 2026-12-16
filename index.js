@@ -14,6 +14,7 @@ import { deleteFirebaseIdentity, verifyFirebaseIdToken } from './server/firebase
 import { purgePlayerData } from './server/purge-player-data.js';
 import { stageMatchCompletion, terminalOutcomeForGame } from './server/match-finalization.js';
 import { moveToUci, requestedMoveToUci, replayMoveEvents } from './server/room-move-log.js';
+import { findCompatibleMatchPair } from './server/matchmaking-policy.js';
 const scrypt = promisify(scryptCallback);
 
 const app = express();
@@ -1008,6 +1009,7 @@ async function deletePersistedRoom(roomId, { skipMoveQueue = false } = {}) {
     }
   }
   rooms.delete(roomId);
+  emitArenaStats();
 }
 
 async function persistActiveRoomClockCheckpoints() {
@@ -1359,6 +1361,7 @@ async function finishRoom(room, outcome) {
         ratingFormat: persisted.match.ratingFormat,
       },
     });
+    emitArenaStats();
     return true;
   })();
 
@@ -1415,14 +1418,34 @@ async function resumePlayerRoom(socket) {
     return;
   }
   const previous = {
-    connected: player.connected, disconnectedAt: player.disconnectedAt,
+    seats: room.players.map(seat => ({
+      seat, socketId: seat.socketId, connected: seat.connected, disconnectedAt: seat.disconnectedAt
+    })),
     suspendedAfterRestart: room.suspendedAfterRestart,
     recoveryDeadline: room.recoveryDeadline,
     clock: { ...room.clock },
   };
-  player.connected = true;
-  player.disconnectedAt = null;
+  for (const seat of room.players) {
+    if (seat.id === player.id) {
+      seat.connected = true;
+      seat.disconnectedAt = null;
+      continue;
+    }
+    const liveSocketId = connectedPlayers.get(seat.id);
+    const liveSocket = liveSocketId ? io.sockets.sockets.get(liveSocketId) : null;
+    if (!liveSocket?.connected) {
+      seat.connected = false;
+      seat.socketId = null;
+      seat.disconnectedAt = seat.disconnectedAt || Date.now();
+    } else {
+      seat.connected = true;
+      seat.disconnectedAt = null;
+    }
+  }
   const everyoneBack = room.players.length === 2 && room.players.every(seat => seat.connected);
+  if (room.startedAt && everyoneBack && !room.clock.activeColor) {
+    room.clock.activeColor = room.game.turn();
+  }
   if (room.suspendedAfterRestart && everyoneBack) {
     room.suspendedAfterRestart = false;
     room.recoveryDeadline = null;
@@ -1432,8 +1455,11 @@ async function resumePlayerRoom(socket) {
   try {
     await persistRoom(room);
   } catch (error) {
-    player.connected = previous.connected;
-    player.disconnectedAt = previous.disconnectedAt;
+    for (const priorSeat of previous.seats) {
+      priorSeat.seat.socketId = priorSeat.socketId;
+      priorSeat.seat.connected = priorSeat.connected;
+      priorSeat.seat.disconnectedAt = priorSeat.disconnectedAt;
+    }
     room.suspendedAfterRestart = previous.suspendedAfterRestart;
     room.recoveryDeadline = previous.recoveryDeadline;
     room.clock = previous.clock;
@@ -1527,7 +1553,7 @@ app.use((request, response, next) => {
 app.get('/health', (_request, response) => response.status(200).json({
   ok: true, ready: serviceReady,
   startupState: serviceReady ? 'ready' : shuttingDown ? 'stopping' : 'starting',
-  service: 'Chess Knockz multiplayer service', version: '0.6.1',
+  service: 'Chess Knockz multiplayer service', version: '0.6.2',
   storage: storageMode, activeRooms: [...rooms.values()].filter(room => !room.ended).length,
   queuedPlayers: matchmakingQueue.size, connectedPlayers: connectedPlayers.size
 }));
@@ -1775,6 +1801,192 @@ function getArenaStats() {
   };
 }
 
+function emitArenaStats() {
+  io.emit('arena-stats', getArenaStats());
+}
+
+let matchmakingProcessing = false;
+let lastMatchmakingSweepAt = 0;
+const MATCHMAKING_SWEEP_MS = 1_000;
+const MATCHMAKING_BATCH_LIMIT = 8;
+
+function getLiveQueueSocket(entry) {
+  if (!entry || deletingPlayerIds.has(entry.playerId)) return null;
+  if (connectedPlayers.get(entry.playerId) !== entry.socketId) return null;
+  const socket = io.sockets.sockets.get(entry.socketId);
+  return socket?.connected ? socket : null;
+}
+
+function emitMatchmakingError(entry, message, reconnect = false, requeue = false) {
+  const socket = entry ? getLiveQueueSocket(entry) : null;
+  socket?.emit('matchmaking-error', { message, reconnect, requeue });
+}
+
+function removeQueuedEntry(entry) {
+  if (!entry || matchmakingQueue.get(entry.playerId) !== entry) return false;
+  return matchmakingQueue.delete(entry.playerId);
+}
+
+async function createPublicMatchFromQueue(first, second) {
+  if (!first || !second || first.playerId === second.playerId) return false;
+  if (matchmakingReservations.has(first.playerId) || matchmakingReservations.has(second.playerId)) return false;
+  if (matchmakingQueue.get(first.playerId) !== first || matchmakingQueue.get(second.playerId) !== second) return false;
+
+  const firstSocket = getLiveQueueSocket(first);
+  const secondSocket = getLiveQueueSocket(second);
+  const firstPlayer = getPlayer(first.playerId);
+  const secondPlayer = getPlayer(second.playerId);
+  if (!firstSocket || !secondSocket || !firstPlayer || !secondPlayer ||
+      playerRoom(first.playerId) || playerRoom(second.playerId)) return false;
+
+  // Reserve both IDs synchronously before the first await. The single-instance
+  // processor plus these reservations prevents competing pair attempts.
+  matchmakingReservations.add(first.playerId);
+  matchmakingReservations.add(second.playerId);
+  const room = createRoom({
+    matchType: 'public',
+    timeControl: first.timeControl,
+    players: [
+      { id: firstPlayer.id, socketId: null, name: firstPlayer.name, color: 'w', connected: true, disconnectedAt: null },
+      { id: secondPlayer.id, socketId: null, name: secondPlayer.name, color: 'b', connected: true, disconnectedAt: null }
+    ]
+  });
+  let initialSnapshotDurable = false;
+
+  try {
+    // Never tell clients that they have a match until the room identity and
+    // initial state are durable in PostgreSQL (or the configured store).
+    await persistRoom(room);
+    initialSnapshotDurable = true;
+
+    const liveSockets = new Map([
+      [first.playerId, getLiveQueueSocket(first)],
+      [second.playerId, getLiveQueueSocket(second)]
+    ]);
+    for (const seat of room.players) {
+      const liveSocket = liveSockets.get(seat.id);
+      seat.connected = Boolean(liveSocket);
+      seat.disconnectedAt = liveSocket ? null : Date.now();
+      if (liveSocket) assignSocket(room, seat, liveSocket);
+    }
+
+    const bothConnected = room.players.every(seat => seat.connected);
+    if (bothConnected) {
+      room.clock.activeColor = room.game.turn();
+      room.clock.lastTickAt = Date.now();
+    } else {
+      // Do not start a rated clock while one player is reconnecting.
+      room.clock.activeColor = null;
+      room.clock.lastTickAt = null;
+      await persistRoom(room);
+    }
+
+    removeQueuedEntry(first);
+    removeQueuedEntry(second);
+    matchmakingReservations.delete(first.playerId);
+    matchmakingReservations.delete(second.playerId);
+
+    for (const seat of room.players) {
+      const opponent = room.players.find(item => item.id !== seat.id);
+      const target = io.sockets.sockets.get(seat.socketId);
+      if (!target?.connected) continue;
+      target.emit('room-joined', {
+        room: room.id, matchId: room.matchId, color: seat.color,
+        fen: room.game.fen(), opponent: opponent.name,
+        matchType: 'public', state: publicState(room)
+      });
+    }
+    emitRoomPresence(room);
+    emitArenaStats();
+    return true;
+  } catch (error) {
+    const ambiguous = isAmbiguousMovePersistenceError(error);
+    // A definitely-unsaved room can be discarded. If persistence is ambiguous
+    // or a first snapshot already succeeded, retain the room so reconnect can
+    // recover it; never create a second match identity for these players.
+    if (!initialSnapshotDurable && !ambiguous) rooms.delete(room.id);
+    if (ambiguous || initialSnapshotDurable) {
+      const recoveryAt = Date.now();
+      for (const seat of room.players) {
+        seat.connected = false;
+        seat.socketId = null;
+        seat.disconnectedAt = recoveryAt;
+      }
+      // Treat a partially delivered public match like a restart recovery:
+      // neither clock nor disconnect adjudication starts until both players
+      // have re-established their authenticated sockets.
+      room.clock.activeColor = null;
+      room.clock.lastTickAt = null;
+      room.suspendedAfterRestart = true;
+      room.recoveryDeadline = recoveryAt + RECONNECT_GRACE_MS;
+      try {
+        await persistRoom(room);
+      } catch (checkpointError) {
+        // The original write may have committed without its acknowledgement.
+        // Startup recovery also marks every recovered active room suspended.
+        console.error(`Matchmaking recovery checkpoint failed for ${room.matchId}:`, checkpointError);
+      }
+    }
+    removeQueuedEntry(first);
+    removeQueuedEntry(second);
+    // Reservations protect only the asynchronous creation window. Once a room
+    // exists in memory, playerRoom() prevents duplicate matchmaking; keeping
+    // reservations after a failed setup would strand players after completion.
+    matchmakingReservations.delete(first.playerId);
+    matchmakingReservations.delete(second.playerId);
+    console.error(`Matchmaking room ${room.id} could not be durably created:`, error);
+    const durableOrRecoverable = ambiguous || initialSnapshotDurable;
+    const message = durableOrRecoverable
+      ? `Match ${room.id} is being recovered. Reconnecting will restore it if its durable snapshot was committed.`
+      : 'The match could not be safely saved. Please search again.';
+    const retrySearchIfNoRoom = ambiguous && !initialSnapshotDurable;
+    emitMatchmakingError(first, message, durableOrRecoverable, retrySearchIfNoRoom);
+    emitMatchmakingError(second, message, durableOrRecoverable, retrySearchIfNoRoom);
+    emitArenaStats();
+    return true;
+  }
+}
+
+async function processMatchmakingQueue() {
+  if (!serviceReady || shuttingDown || matchmakingProcessing || matchmakingQueue.size < 2) return;
+  matchmakingProcessing = true;
+  let statsChanged = false;
+  try {
+    // Remove stale sockets, deleted accounts and players who already own a room.
+    for (const entry of [...matchmakingQueue.values()]) {
+      if (matchmakingReservations.has(entry.playerId)) continue;
+      const socket = getLiveQueueSocket(entry);
+      const occupied = playerRoom(entry.playerId);
+      if (!socket || occupied) {
+        if (removeQueuedEntry(entry)) statsChanged = true;
+        if (socket && occupied) {
+          socket.emit('matchmaking-error', { message: 'Your existing match is being restored. Please wait for the game screen to open.', reconnect: false });
+        }
+      }
+    }
+
+    let created = 0;
+    while (created < MATCHMAKING_BATCH_LIMIT && matchmakingQueue.size >= 2 && rooms.size < MAX_ROOMS) {
+      const eligible = [...matchmakingQueue.values()].filter(entry =>
+        !matchmakingReservations.has(entry.playerId) && !deletingPlayerIds.has(entry.playerId) &&
+        getLiveQueueSocket(entry) && !playerRoom(entry.playerId));
+      const pair = findCompatibleMatchPair(eligible, Date.now());
+      if (!pair) break;
+      const consumed = await createPublicMatchFromQueue(pair.first, pair.second);
+      if (!consumed) {
+        // Stale queue entries will be pruned on the next sweep. Avoid spinning
+        // inside this pass when a socket changes during pair selection.
+        break;
+      }
+      statsChanged = true;
+      created += 1;
+    }
+  } finally {
+    matchmakingProcessing = false;
+    if (statsChanged) emitArenaStats();
+  }
+}
+
 app.get('/api/stats', (_request, response) => {
   response.json(getArenaStats());
 });
@@ -1977,99 +2189,75 @@ io.on('connection', socket => {
     if (old) old.disconnect(true);
   }
   connectedPlayers.set(player.id, socket.id);
+  const priorQueueEntry = matchmakingQueue.get(player.id);
+  if (priorQueueEntry) {
+    // Mutate the existing ticket so an in-flight reserved pair observes the
+    // latest socket ID without losing its queuedAt or object identity.
+    priorQueueEntry.socketId = socket.id;
+  }
   socket.emit('authenticated', { player: publicPlayer(player) });
+  emitArenaStats();
   resumePlayerRoom(socket);
 
-  function ensureNotQueued() { matchmakingQueue.delete(player.id); }
+  function ensureNotQueued() {
+    const entry = matchmakingQueue.get(player.id);
+    if (entry && entry.socketId === socket.id && !matchmakingReservations.has(player.id)) {
+      matchmakingQueue.delete(player.id);
+      socket.emit('matchmaking-cancelled');
+      emitArenaStats();
+    }
+  }
 
-  socket.on('find-match', async payload => {
-    if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
-    if (rooms.size >= MAX_ROOMS) return reject(socket, 'The online arena is at capacity. Try again shortly.');
-    const occupiedRoom = playerRoom(player.id);
-    if (occupiedRoom && occupiedRoom.status !== 'finished') return reject(socket, 'You are already in an active game.');
-    const timeControl = Object.hasOwn(TIME_CONTROLS, payload?.timeControl) ? payload.timeControl : '5+0';
-    if (matchmakingQueue.has(player.id)) return socket.emit('matchmaking-queued');
-    const now = Date.now();
-    const ratingFormat = getRatingFormatForTimeControl(timeControl);
-    const ratingState = getPlayerRatingState(player, ratingFormat);
-    const rating = ratingState.rating;
-    const candidate = [...matchmakingQueue.values()]
-      .filter(entry => entry.playerId !== player.id && !matchmakingReservations.has(entry.playerId) && !deletingPlayerIds.has(entry.playerId) && entry.timeControl === timeControl && io.sockets.sockets.has(entry.socketId))
-      .map(entry => ({ ...entry, waited: now - entry.queuedAt }))
-      .filter(entry => Math.abs(entry.rating - rating) <= Math.min(500, Math.max(60, Math.round(((Number(ratingState.rd) || 350) + (Number(entry.ratingDeviation) || 350)) / 4)) + Math.floor(entry.waited / 10_000) * 40))
-      .sort((a, b) => a.queuedAt - b.queuedAt)[0];
-    if (!candidate) {
-      matchmakingQueue.set(player.id, { playerId: player.id, socketId: socket.id, name: player.name, rating, ratingDeviation: ratingState.rd, timeControl, queuedAt: now });
-      socket.emit('matchmaking-queued', { timeControl });
+  socket.on('find-match', payload => {
+    if (deletingPlayerIds.has(player.id)) {
+      socket.emit('matchmaking-error', { message: 'Account deletion is in progress.' });
       return;
     }
-    const rivalSocket = io.sockets.sockets.get(candidate.socketId);
-    const rival = getPlayer(candidate.playerId);
-    if (!rivalSocket || !rival || !rivalSocket.connected || !socket.connected) {
-      matchmakingQueue.delete(candidate.playerId);
-      return socket.emit('matchmaking-queued', { timeControl });
+    if (rooms.size >= MAX_ROOMS) {
+      socket.emit('matchmaking-error', { message: 'The online arena is at capacity. Try again shortly.' });
+      return;
     }
-    matchmakingReservations.add(candidate.playerId);
-    matchmakingReservations.add(player.id);
-    const room = createRoom({
-      matchType: 'public', timeControl,
-      players: [
-        { id: rival.id, socketId: null, name: rival.name, color: 'w', connected: true, disconnectedAt: null },
-        { id: player.id, socketId: null, name: player.name, color: 'b', connected: true, disconnectedAt: null }
-      ]
-    });
-    try {
-      await persistRoom(room);
-      if (!rivalSocket.connected || !socket.connected ||
-          connectedPlayers.get(rival.id) !== rivalSocket.id ||
-          connectedPlayers.get(player.id) !== socket.id) {
-        for (const seat of room.players) {
-          const liveSocketId = connectedPlayers.get(seat.id);
-          const liveSocket = liveSocketId ? io.sockets.sockets.get(liveSocketId) : null;
-          seat.connected = Boolean(liveSocket?.connected);
-          seat.disconnectedAt = seat.connected ? null : Date.now();
-        }
-        await persistRoom(room);
-        matchmakingReservations.delete(candidate.playerId);
-        matchmakingReservations.delete(player.id);
-        return reject(socket, `Match ${room.id} was saved but a player disconnected. Reconnect to resume it.`);
-      }
-      matchmakingQueue.delete(candidate.playerId);
-      matchmakingQueue.delete(player.id);
-      matchmakingReservations.delete(candidate.playerId);
-      matchmakingReservations.delete(player.id);
-      assignSocket(room, room.players[0], rivalSocket);
-      assignSocket(room, room.players[1], socket);
-      room.clock.lastTickAt = Date.now();
-      for (const seat of room.players) {
-        const opponent = room.players.find(item => item.id !== seat.id);
-        const target = io.sockets.sockets.get(seat.socketId);
-        target?.emit('room-joined', {
-          room: room.id, matchId: room.matchId, color: seat.color,
-          fen: room.game.fen(), opponent: opponent.name, matchType: 'public', state: publicState(room)
-        });
-      }
-      emitRoomPresence(room);
-    } catch (error) {
-      if (!isAmbiguousMovePersistenceError(error)) {
-        rooms.delete(room.id);
-        matchmakingReservations.delete(candidate.playerId);
-        matchmakingReservations.delete(player.id);
-        matchmakingQueue.set(candidate.playerId, candidate);
-        matchmakingQueue.set(player.id, { playerId: player.id, socketId: socket.id, name: player.name, rating, ratingDeviation: ratingState.rd, timeControl, queuedAt: now });
-      }
-      console.error(`Matchmaking room ${room.id} could not be durably created:`, error);
-      const message = isAmbiguousMovePersistenceError(error)
-        ? `Match ${room.id} is awaiting database recovery. Reconnect shortly; do not start another match.`
-        : 'The match could not be safely saved. Please search again.';
-      reject(socket, message);
-      rivalSocket.emit('room-error', { message });
+    const occupiedRoom = playerRoom(player.id);
+    if (occupiedRoom && occupiedRoom.status !== 'finished') {
+      socket.emit('matchmaking-error', { message: 'Your existing match is being restored. Please wait for the game screen to open.', reconnect: false });
+      return;
     }
+    if (matchmakingReservations.has(player.id)) {
+      socket.emit('matchmaking-error', { message: 'Your previous match is still being secured. Please reconnect before searching again.', reconnect: true });
+      return;
+    }
+
+    const timeControl = Object.hasOwn(TIME_CONTROLS, payload?.timeControl) ? payload.timeControl : '5+0';
+    const ratingFormat = getRatingFormatForTimeControl(timeControl);
+    const ratingState = getPlayerRatingState(player, ratingFormat);
+    const previous = matchmakingQueue.get(player.id);
+    const sameSearch = previous && previous.socketId === socket.id && previous.timeControl === timeControl;
+    const queuedAt = sameSearch ? previous.queuedAt : Date.now();
+    const entry = {
+      playerId: player.id,
+      socketId: socket.id,
+      name: player.name,
+      rating: Number(ratingState.rating) || INITIAL_ARENA_RATING,
+      ratingDeviation: Number(ratingState.rd) || 350,
+      timeControl,
+      queuedAt
+    };
+    matchmakingQueue.set(player.id, entry);
+    socket.emit('matchmaking-queued', { timeControl, queuedAt });
+    emitArenaStats();
+    processMatchmakingQueue().catch(error => console.error('Matchmaking queue processing failed:', error));
   });
 
-  socket.on('cancel-match' , () => {
+  socket.on('cancel-match', () => {
     if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
-    if (matchmakingQueue.delete(player.id)) socket.emit('matchmaking-cancelled');
+    if (matchmakingReservations.has(player.id)) {
+      socket.emit('matchmaking-error', { message: 'A match is already being secured. Please wait for the match result.' });
+      return;
+    }
+    const entry = matchmakingQueue.get(player.id);
+    if (entry && entry.socketId === socket.id) matchmakingQueue.delete(player.id);
+    socket.emit('matchmaking-cancelled');
+    emitArenaStats();
   });
 
   socket.on('create-room', async payload => {
@@ -2078,6 +2266,8 @@ io.on('connection', socket => {
     if (rooms.size >= MAX_ROOMS) return reject(socket, 'The private-room service is at capacity.');
     const occupiedRoom = playerRoom(player.id);
     if (occupiedRoom && occupiedRoom.status !== 'finished') return reject(socket, 'Leave your current game before creating another room.');
+    if (matchmakingReservations.has(player.id)) return reject(socket, 'A public match is being secured. Please wait before creating a private room.');
+    ensureNotQueued();
     const timeControl = Object.hasOwn(TIME_CONTROLS, payload?.timeControl) ? payload.timeControl : '5+0';
     const room = createRoom({
       matchType: 'private', timeControl,
@@ -2096,6 +2286,7 @@ io.on('connection', socket => {
         room: room.id, matchId: room.matchId, color: 'w', fen: room.game.fen(),
         opponent: 'Waiting for player', matchType: 'private', state: publicState(room)
       });
+      emitArenaStats();
     } catch (error) {
       if (!isAmbiguousMovePersistenceError(error)) rooms.delete(room.id);
       console.error(`Private room ${room.id} could not be durably created:`, error);
@@ -2116,7 +2307,9 @@ io.on('connection', socket => {
     if (room.players.some(seat => seat.id === player.id)) return reject(socket, 'You already own this room.');
     const occupiedRoom = playerRoom(player.id);
     if (occupiedRoom && occupiedRoom.id !== room.id && occupiedRoom.status !== 'finished') return reject(socket, 'Leave your current game before joining another room.');
+    if (matchmakingReservations.has(player.id)) return reject(socket, 'A public match is being secured. Please wait before joining a private room.');
     if (!socket.connected || connectedPlayers.get(player.id) !== socket.id) return reject(socket, 'Your connection changed. Please reconnect and try again.');
+    ensureNotQueued();
     const host = room.players[0];
     const previous = {
       players: room.players.slice(), status: room.status, startedAt: room.startedAt,
@@ -2147,6 +2340,7 @@ io.on('connection', socket => {
       const hostSocket = io.sockets.sockets.get(host.socketId);
       hostSocket?.emit('player-joined', { name: player.name });
       emitRoomPresence(room);
+      emitArenaStats();
     } catch (error) {
       if (!isAmbiguousMovePersistenceError(error)) {
         Object.assign(room, previous);
@@ -2484,11 +2678,17 @@ io.on('connection', socket => {
   });
 
   socket.on('disconnect', async () => {
+    let statsChanged = false;
     if (connectedPlayers.get(player.id) === socket.id) {
       connectedPlayers.delete(player.id);
-      io.emit('arena-stats', getArenaStats());
+      statsChanged = true;
     }
-    matchmakingQueue.delete(player.id);
+    const queuedEntry = matchmakingQueue.get(player.id);
+    if (queuedEntry && queuedEntry.socketId === socket.id && !matchmakingReservations.has(player.id)) {
+      matchmakingQueue.delete(player.id);
+      statsChanged = true;
+    }
+    if (statsChanged) emitArenaStats();
     if (deletingPlayerIds.has(player.id)) return;
     const room = rooms.get(socket.data.room);
     const seat = room?.players.find(item => item.id === player.id && item.socketId === socket.id);
@@ -2506,6 +2706,10 @@ const maintenanceTimer = setInterval(async () => {
   maintenanceRunning = true;
   try {
   const now = Date.now();
+  if (now - lastMatchmakingSweepAt >= MATCHMAKING_SWEEP_MS) {
+    lastMatchmakingSweepAt = now;
+    processMatchmakingQueue().catch(error => console.error('Scheduled matchmaking sweep failed:', error));
+  }
   if (now - lastGuestLimitCleanup > 10 * 60 * 1000) {
     for (const [ip, attempts] of guestSessionAttempts) {
       const recent = attempts.filter(time => now - time < 60_000);
@@ -2622,14 +2826,14 @@ async function start() {
     httpServer.listen(port, '0.0.0.0');
   });
 
-  console.log(`Chess Knockz multiplayer service v0.6.1 HTTP listener active on ${port}; storage startup is pending.`);
+  console.log(`Chess Knockz multiplayer service v0.6.2 HTTP listener active on ${port}; storage startup is pending.`);
   console.log('Waiting for PostgreSQL ownership and durable state recovery before enabling game traffic.');
   startupPromise = loadStoreWithLockRetry();
   try {
     await startupPromise;
     if (shuttingDown) return;
     serviceReady = true;
-    console.log(`Chess Knockz multiplayer service v0.6.1 READY on ${port}`);
+    console.log(`Chess Knockz multiplayer service v0.6.2 READY on ${port}`);
     console.log(`Persistence: ${storageMode}${databaseClient ? ' (database lock held; one instance only)' : ` (${storeFile})`}`);
   } finally {
     startupPromise = null;
