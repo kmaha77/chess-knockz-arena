@@ -1,4 +1,4 @@
-﻿:root{font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-synthesis:none;text-rendering:optimizeLegibility;--bg:#080d19;--panel:#10192b;--panel2:#131f35;--line:#26334d;--muted:#91a0bb;--muted2:#6e7d99;--text:#eff3fb;--gold:#ddb45f;--gold2:#f5d68e;--blue:#4e75ed;--red:#cf5260;--green:#5fca9a;--shadow:0 18px 50px #02061270}
+:root{font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-synthesis:none;text-rendering:optimizeLegibility;--bg:#080d19;--panel:#10192b;--panel2:#131f35;--line:#26334d;--muted:#91a0bb;--muted2:#6e7d99;--text:#eff3fb;--gold:#ddb45f;--gold2:#f5d68e;--blue:#4e75ed;--red:#cf5260;--green:#5fca9a;--shadow:0 18px 50px #02061270}
 *{box-sizing:border-box}html{min-width:320px;background:var(--bg)}body{margin:0;min-width:320px;min-height:100vh;min-height:100dvh;background:var(--bg)}button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.38;cursor:not-allowed}.app-shell{min-height:100vh;min-height:100dvh;display:flex;background:radial-gradient(ellipse at 82% -20%,#1b2b53 0%,#0a1326 35%,#080d19 72%);color:var(--text);--panel:#10192b;--panel2:#142139;--line:#26334d;--text:#eff3fb;--muted:#91a0bb;--muted2:#6e7d99}.app-shell.light{background:#eef1f6;color:#1d293e;--panel:#fff;--panel2:#f5f7fb;--line:#dce2ec;--text:#1d293e;--muted:#5d6a80;--muted2:#8290a6;--shadow:0 14px 32px #26365212}
 .splash-screen{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;flex-direction:column;background:radial-gradient(circle at 50% 40%,#1d3159 0%,#0b1427 42%,#060a13 100%);animation:splashFade .45s ease 1.55s forwards}.splash-emblem{width:106px;height:106px;border-radius:31px;display:grid;place-items:center;position:relative;border:1px solid #d4a850a1;background:linear-gradient(145deg,#182c50,#0a1327);box-shadow:0 0 55px #3472d833,inset 0 0 28px #dfa9431b;animation:emblemEnter .75s cubic-bezier(.2,.8,.2,1) both}.splash-emblem span{font-size:68px;color:#e2b85e;text-shadow:0 4px 18px #000;z-index:2}.splash-emblem i,.splash-emblem b{position:absolute;inset:-13px;border:1px solid #7290d544;border-radius:38px;animation:ringPulse 1.6s ease-in-out infinite}.splash-emblem b{inset:-25px;animation-delay:.25s}.splash-name{font:800 20px 'Space Grotesk',sans-serif;letter-spacing:4px;margin-top:28px}.splash-sub{color:var(--gold);font-size:10px;letter-spacing:5px;margin-top:8px}.splash-loading{width:148px;height:3px;background:#273754;border-radius:9px;margin-top:42px;overflow:hidden}.splash-loading span{display:block;height:100%;width:40%;background:linear-gradient(90deg,#4e75ed,#e3b65b);border-radius:9px;animation:loadBar 1.2s ease-in-out infinite}.splash-screen>small{color:#7f8eaa;font-size:8px;letter-spacing:2.1px;margin-top:13px}@keyframes splashFade{to{opacity:0;visibility:hidden}}@keyframes emblemEnter{from{opacity:0;transform:translateY(18px) scale(.82)}to{opacity:1;transform:none}}@keyframes ringPulse{0%,100%{transform:scale(.98);opacity:.28}50%{transform:scale(1.06);opacity:.72}}@keyframes loadBar{from{transform:translateX(-110%)}to{transform:translateX(260%)}}
 .sidebar{width:252px;min-height:100vh;flex:none;display:flex;flex-direction:column;padding:25px 15px 17px;background:#091223;border-right:1px solid #202e48;position:sticky;top:0;height:100vh;z-index:30}.brand-lockup{display:flex;align-items:center;gap:12px;text-align:left;background:none;border:0;color:#f4f6fc;padding:1px 9px 38px}.brand-shield{width:47px;height:49px;display:grid;place-items:center;color:#f1c56b;font-size:31px;background:linear-gradient(145deg,#1e3d69,#101b31);border:1px solid #bd994d;border-radius:14px 14px 18px 18px;box-shadow:0 9px 28px #0008,inset 0 0 15px #d5a54b25}.brand-lockup b{font:800 12px 'Space Grotesk',sans-serif;letter-spacing:1.5px}.brand-lockup small{display:block;font-size:9px;letter-spacing:3px;color:#d6aa56;margin-top:4px}.nav-label,.eyebrow{font-size:9px;font-weight:800;letter-spacing:1.8px;color:var(--muted2)}.nav-label{padding:0 12px 10px;color:#62718e}.side-nav{display:grid;gap:5px}.side-nav button{height:45px;border:1px solid transparent;border-radius:10px;background:none;display:flex;align-items:center;gap:13px;padding:0 13px;color:#8e9cb6;text-align:left;font-size:12px;font-weight:600;transition:.2s}.side-nav button:hover{background:#17233a;color:#eaf0fc}.side-nav button.active{background:linear-gradient(90deg,#1d3560,#152441);color:#f3f6ff;border-color:#37507b;box-shadow:inset 3px 0 #ddb45f}.side-nav button.active svg{color:#e9c56f}.side-nav button span:nth-child(2){flex:1}.nav-dot{width:6px;height:6px;border-radius:50%;background:#d9af5b}.sidebar-bottom{margin-top:auto}.side-promo{background:linear-gradient(145deg,#162848,#111b30);border:1px solid #2b4266;border-radius:14px;padding:16px;margin:0 3px 16px}.promo-icon{width:35px;height:35px;border-radius:10px;background:#e1b65b20;color:#ecc66f;display:grid;place-items:center;margin-bottom:12px}.side-promo>b{font-size:12px}.side-promo p{font-size:10px;line-height:1.55;color:#91a1bd;margin:7px 0 13px}.side-promo button{display:flex;align-items:center;gap:6px;border:0;background:none;color:#f0c36a;padding:0;font-size:10px;font-weight:700}.side-profile{display:flex;align-items:center;gap:10px;width:100%;border:0;border-top:1px solid #26334d;background:none;color:#f2f4fa;text-align:left;padding:15px 7px 0}.player-avatar,.top-avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#d9b365,#875526);color:#101727;font-weight:800}.side-profile>span:nth-child(2){flex:1;min-width:0}.side-profile b{display:block;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.side-profile small{display:block;font-size:9px;color:#8291ab;margin-top:3px}.side-profile>svg{color:#8795ac}
@@ -8141,9 +8141,128 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
   }
 }
 
-/* Mobile: preserve the existing stacked/mobile navigation layout. */
+/* Mobile: keep the fixed shell as a column so main-area receives the
+   remaining viewport height between the header and fixed bottom navigation. */
 @media (max-width: 680px) {
   .app-shell {
-    display: block !important;
+    display: flex !important;
+    flex-direction: column !important;
+    min-height: 0 !important;
   }
+  .app-shell > .main-area {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: auto !important;
+  }
+}
+
+/* Chess Knockz mobile multiplayer repair: lighter home stage and clearer controls. */
+@media (max-width: 680px) {
+  .ck-arena-home .ck-home-stage .ck-clash-bg,
+  .ck-arena-home .ck-home-stage .ck-clash-piece,
+  .ck-arena-home .ck-home-stage .ck-clash-spark,
+  .ck-arena-home .ck-home-stage .ck-clash-ring { display: none !important; animation: none !important; }
+  .ck-arena-home .ck-mode-btn { justify-content: center !important; text-align: center !important; gap: 9px !important; }
+  .ck-arena-home .ck-m-copy { align-items: center !important; text-align: center !important; min-width: 0 !important; }
+  .ck-arena-home .ck-m-copy b { font-size: clamp(14px, 3.8vw, 16px) !important; line-height: 1.2 !important; white-space: normal !important; }
+  .ck-arena-home .ck-m-copy small { font-size: clamp(10px, 2.9vw, 12px) !important; }
+}
+
+/* Mobile multiplayer repair: remove decorative knight motion and clarify menu controls. */
+@media (max-width: 680px) {
+  .ck-arena-home .ck-home-stage .ck-clash-bg,
+  .ck-arena-home .ck-home-stage .ck-clash-piece,
+  .ck-arena-home .ck-home-stage .ck-clash-spark,
+  .ck-arena-home .ck-home-stage .ck-clash-ring { display: none !important; animation: none !important; }
+  .ck-arena-home .ck-mode-btn { justify-content: center !important; text-align: center !important; gap: 9px !important; }
+  .ck-arena-home .ck-m-copy { align-items: center !important; text-align: center !important; min-width: 0 !important; }
+  .ck-arena-home .ck-m-copy b { font-size: clamp(14px, 3.8vw, 16px) !important; line-height: 1.2 !important; white-space: normal !important; }
+  .ck-arena-home .ck-m-copy small { font-size: clamp(10px, 2.9vw, 12px) !important; }
+}
+
+/* CHESS_KNOCKZ_MATCHMAKING_CONSENT_V064 */
+.matchmaking-offer-card {
+  width: 100%;
+  margin: 18px 0 14px;
+  padding: 18px;
+  border: 1px solid rgba(216, 169, 76, .42);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(35, 42, 52, .96), rgba(20, 26, 34, .98));
+  color: #f5f1e8;
+  text-align: left;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .22);
+}
+.matchmaking-offer-card h3 {
+  margin: 7px 0 6px;
+  color: #fff;
+  font-size: clamp(18px, 3vw, 22px);
+  line-height: 1.2;
+}
+.matchmaking-offer-card > p {
+  margin: 0 0 14px;
+  color: rgba(245, 241, 232, .78);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.matchmaking-offer-ratings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.matchmaking-offer-ratings > div {
+  min-width: 0;
+  padding: 10px 8px;
+  border: 1px solid rgba(255, 255, 255, .09);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, .055);
+}
+.matchmaking-offer-ratings small {
+  display: block;
+  margin-bottom: 5px;
+  color: rgba(245, 241, 232, .62);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .08em;
+}
+.matchmaking-offer-ratings b {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #fff;
+  font-size: clamp(16px, 2.7vw, 20px);
+  font-variant-numeric: tabular-nums;
+}
+.matchmaking-offer-clock {
+  margin: 8px 0 12px;
+  color: rgba(245, 241, 232, .7);
+  font-size: 12px;
+}
+.matchmaking-offer-status {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(216, 169, 76, .12);
+  color: #f3d28e !important;
+}
+.matchmaking-offer-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin: 12px 0 9px;
+}
+.matchmaking-offer-actions button {
+  min-width: 0;
+  justify-content: center;
+  white-space: normal;
+}
+.matchmaking-offer-footnote {
+  display: block;
+  color: rgba(245, 241, 232, .62);
+  font-size: 11px;
+  line-height: 1.45;
+}
+@media (max-width: 420px) {
+  .matchmaking-offer-card { padding: 14px; }
+  .matchmaking-offer-ratings { gap: 5px; }
+  .matchmaking-offer-ratings > div { padding: 8px 6px; }
+  .matchmaking-offer-actions { grid-template-columns: 1fr; }
 }

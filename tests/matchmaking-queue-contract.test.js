@@ -91,3 +91,81 @@ test('search UI explains network recovery instead of claiming the queue is still
   assert.match(app, /Reconnecting to matchmaking/);
   assert.match(app, /Your search will resume automatically when the arena connection returns/);
 });
+
+
+test('queue rejects unsupported clocks instead of silently substituting 5+0', () => {
+  const body = section(server, "socket.on('find-match'", "socket.on('cancel-match'");
+  assert.match(body, /INVALID_TIME_CONTROL/);
+  assert.match(body, /if \(!Object\.hasOwn\(TIME_CONTROLS, payload\?\.timeControl\)\)\s*\{/);
+  assert.doesNotMatch(body, /payload\?\.timeControl\s*:\s*'5\+0'/);
+});
+
+test('room capacity counts active rooms, not completed rooms retained for history cleanup', () => {
+  assert.match(server, /function activeRoomCount\(\) \{\s*return \[\.\.\.rooms\.values\(\)\]\.filter\(room => !room\.ended\)\.length;/);
+  assert.match(server, /function isAtRoomCapacity\(\) \{\s*return activeRoomCount\(\) >= MAX_ROOMS;/);
+  assert.doesNotMatch(server, /rooms\.size\s*[<>]=?\s*MAX_ROOMS/);
+});
+
+test('health endpoint reports aggregate queue diagnostics without player identifiers', () => {
+  const health = section(server, "app.get('/health'", "const guestSessionAttempts");
+  assert.match(health, /matchmaking: getQueueDiagnostics\(\)/);
+  assert.match(server, /queueByTimeControl/);
+  assert.match(server, /lastNoPairReason/);
+  assert.match(server, /getMatchmakingBlockReason/);
+});
+
+
+test('Node engine range satisfies Capacitor 8 and Vite 8 minimums and is bounded', async () => {
+  const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(packageJson.engines.node, '>=22.12.0 <27.0.0');
+});
+
+test('wide-gap fallback sends consent offers for the nearest same-clock pair', () => {
+  assert.match(server, /findNearestConsentMatchPair\(eligible, decisionAt, coolingPairs\)/);
+  assert.match(server, /BOTH authenticated players explicitly accept/);
+  assert.match(server, /MATCHMAKING_OFFER_TTL_MS = 20_000/);
+  assert.match(server, /MATCHMAKING_PAIR_COOLDOWN_MS = 60_000/);
+});
+
+test('declining or timing out an offer retains both original queue tickets', () => {
+  const decline = section(server, "socket.on('matchmaking-offer-response'", "socket.on('cancel-match'");
+  assert.match(decline, /endMatchmakingOffer\(offer, 'DECLINED'\)/);
+  assert.match(server, /endMatchmakingOffer\(offer, 'EXPIRED'\)/);
+  assert.match(server, /BOTH original queue tickets remain/);
+  assert.match(server, /queuedAt/);
+});
+
+test('both acceptances are required and accepted pairs return to the serialized queue processor', () => {
+  const response = section(server, "socket.on('matchmaking-offer-response'", "socket.on('cancel-match'");
+  assert.match(response, /offer\.responses\.set\(player\.id, true\)/);
+  assert.match(response, /if \(offer\.responses\.size === 2\)/);
+  assert.match(response, /approvedMatchPairs\.push/);
+  assert.match(response, /processMatchmakingQueue\(\)/);
+});
+
+test('active pair cooldowns are excluded from automatic matching as well as consent offers', () => {
+  const body = section(server, 'async function processMatchmakingQueue()', "app.get('/api/stats'");
+  assert.match(body, /const excludedAutomaticPairs = new Set\(\[\s*\.\.\.matchmakingConsentRequiredPairs,\s*\.\.\.coolingPairs/);
+  assert.match(body, /findCompatibleMatchPair\(eligible, decisionAt, excludedAutomaticPairs\)/);
+});
+
+test('consent offers expire and pair cooldown avoids immediately repeating the same rejected pair', () => {
+  assert.match(server, /expireMatchmakingOffers\(now\)/);
+  assert.match(server, /matchmakingPairCooldowns\.set/);
+  assert.match(server, /MATCHMAKING_PAIR_COOLDOWN_MS/);
+  assert.match(server, /coolingPairs/);
+});
+
+test('frontend displays both ratings and explicit accept/decline choices', () => {
+  assert.match(app, /matchmaking-offer/);
+  assert.match(app, /YOUR RATING/);
+  assert.match(app, /OPPONENT RATING/);
+  assert.match(app, /Accept match/);
+  assert.match(app, /Decline & keep searching/);
+});
+
+test('frontend tells both players a decline returns them to the queue', () => {
+  assert.match(app, /Declining or letting the offer expire puts both players back in the queue/);
+  assert.match(app, /matchmaking-offer-ended/);
+  assert.match(app, /Both players are back in the queue/);
+});

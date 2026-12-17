@@ -14,7 +14,7 @@ import { deleteFirebaseIdentity, verifyFirebaseIdToken } from './server/firebase
 import { purgePlayerData } from './server/purge-player-data.js';
 import { stageMatchCompletion, terminalOutcomeForGame } from './server/match-finalization.js';
 import { moveToUci, requestedMoveToUci, replayMoveEvents } from './server/room-move-log.js';
-import { findCompatibleMatchPair } from './server/matchmaking-policy.js';
+import { findCompatibleMatchPair, findNearestConsentMatchPair, getMatchmakingBlockReason, matchmakingPairKey } from './server/matchmaking-policy.js';
 const scrypt = promisify(scryptCallback);
 
 const app = express();
@@ -84,6 +84,11 @@ let saveQueue = Promise.resolve();
 const rooms = new Map();
 const matchmakingQueue = new Map();
 const matchmakingReservations = new Set();
+const matchmakingOffers = new Map();
+const matchmakingOfferByPlayer = new Map();
+const matchmakingPairCooldowns = new Map();
+const matchmakingConsentRequiredPairs = new Set();
+const approvedMatchPairs = [];
 const connectedPlayers = new Map();
 // Tombstones block new HTTP/socket work while an account deletion is in progress.
 const deletingPlayerIds = new Set();
@@ -1553,9 +1558,10 @@ app.use((request, response, next) => {
 app.get('/health', (_request, response) => response.status(200).json({
   ok: true, ready: serviceReady,
   startupState: serviceReady ? 'ready' : shuttingDown ? 'stopping' : 'starting',
-  service: 'Chess Knockz multiplayer service', version: '0.6.2',
-  storage: storageMode, activeRooms: [...rooms.values()].filter(room => !room.ended).length,
-  queuedPlayers: matchmakingQueue.size, connectedPlayers: connectedPlayers.size
+  service: 'Chess Knockz multiplayer service', version: '0.6.4',
+  storage: storageMode, activeRooms: activeRoomCount(),
+  queuedPlayers: matchmakingQueue.size, connectedPlayers: connectedPlayers.size,
+  matchmaking: getQueueDiagnostics()
 }));
 
 const guestSessionAttempts = new Map();
@@ -1706,6 +1712,7 @@ app.delete('/api/me', authDeleteHttp, async (request, response) => {
   const player = request.player;
   let releaseRoomDeletionLocks = () => {};
   try {
+    cancelMatchmakingOfferForPlayer(playerId, 'PLAYER_CANCELLED');
     matchmakingQueue.delete(playerId);
     releaseRoomDeletionLocks = await lockPlayerRoomsForDeletion(playerId);
 
@@ -1752,6 +1759,7 @@ app.delete('/api/me', authDeleteHttp, async (request, response) => {
       return response.status(500).json({ error: 'The linked identity may already be removed, but multiplayer data cleanup is incomplete. Retry account deletion to finish.' });
     }
 
+    cancelMatchmakingOfferForPlayer(playerId, 'PLAYER_CANCELLED');
     matchmakingQueue.delete(playerId);
     for (const room of [...rooms.values()]) {
       if (!room.players.some(seat => seat.id === playerId)) continue;
@@ -1793,11 +1801,43 @@ app.delete('/api/me', authDeleteHttp, async (request, response) => {
     request.releaseDeletionGate?.();
   }
 });
+function activeRoomCount() {
+  return [...rooms.values()].filter(room => !room.ended).length;
+}
+
+function isAtRoomCapacity() {
+  return activeRoomCount() >= MAX_ROOMS;
+}
+
+function getQueueDiagnostics(now = Date.now()) {
+  const queueEntries = [...matchmakingQueue.values()];
+  const queueByTimeControl = {};
+  let oldestQueuedAt = null;
+  for (const entry of queueEntries) {
+    const clock = TIME_CONTROLS[entry.timeControl] ? entry.timeControl : 'invalid';
+    queueByTimeControl[clock] = (queueByTimeControl[clock] || 0) + 1;
+    const queuedAt = Number(entry.queuedAt);
+    if (Number.isFinite(queuedAt)) oldestQueuedAt = oldestQueuedAt === null ? queuedAt : Math.min(oldestQueuedAt, queuedAt);
+  }
+  return {
+    processorBusy: matchmakingProcessing,
+    pendingOffers: matchmakingOffers.size,
+    pairCooldowns: matchmakingPairCooldowns.size,
+    queueByTimeControl,
+    oldestWaitMs: oldestQueuedAt === null ? 0 : Math.max(0, now - oldestQueuedAt),
+    lastRunAt: lastMatchmakingRunAt || null,
+    lastNoPairReason: lastNoPairReason || null,
+    activeRooms: activeRoomCount(),
+    roomLimit: MAX_ROOMS
+  };
+}
+
 function getArenaStats() {
   return {
     onlinePlayers: connectedPlayers.size,
     queuedPlayers: matchmakingQueue.size,
-    activeGames: [...rooms.values()].filter(room => !room.ended).length
+    activeGames: [...rooms.values()].filter(room => !room.ended).length,
+    pendingOffers: matchmakingOffers.size
   };
 }
 
@@ -1807,14 +1847,136 @@ function emitArenaStats() {
 
 let matchmakingProcessing = false;
 let lastMatchmakingSweepAt = 0;
+let lastMatchmakingRunAt = 0;
+let lastNoPairReason = null;
+let lastNoPairDiagnosticAt = 0;
+let lastLoggedMatchmakingBlockReason = null;
 const MATCHMAKING_SWEEP_MS = 1_000;
 const MATCHMAKING_BATCH_LIMIT = 8;
+const MATCHMAKING_OFFER_TTL_MS = 20_000;
+const MATCHMAKING_PAIR_COOLDOWN_MS = 60_000;
 
 function getLiveQueueSocket(entry) {
   if (!entry || deletingPlayerIds.has(entry.playerId)) return null;
   if (connectedPlayers.get(entry.playerId) !== entry.socketId) return null;
   const socket = io.sockets.sockets.get(entry.socketId);
   return socket?.connected ? socket : null;
+}
+
+function emitMatchmakingOfferToEntry(offer, entry) {
+  const opponent = offer.first.playerId === entry.playerId ? offer.second : offer.first;
+  const socket = getLiveQueueSocket(entry);
+  if (!socket) return false;
+  socket.emit('matchmaking-offer', {
+    offerId: offer.id,
+    timeControl: offer.timeControl,
+    yourRating: Number(entry.rating),
+    opponent: { name: opponent.name || 'Chess Knockz player', rating: Number(opponent.rating) },
+    ratingDifference: offer.ratingGap,
+    expiresAt: offer.expiresAt,
+    expiresInMs: Math.max(0, offer.expiresAt - Date.now()),
+    yourResponse: offer.responses.has(entry.playerId) ? 'accepted' : null,
+    opponentAccepted: offer.responses.has(opponent.playerId)
+  });
+  return true;
+}
+
+function clearMatchmakingOffer(offer) {
+  if (!offer || matchmakingOffers.get(offer.id) !== offer) return false;
+  matchmakingOffers.delete(offer.id);
+  for (const entry of [offer.first, offer.second]) {
+    if (matchmakingOfferByPlayer.get(entry.playerId) === offer.id) {
+      matchmakingOfferByPlayer.delete(entry.playerId);
+    }
+  }
+  return true;
+}
+
+function endMatchmakingOffer(offer, reason, options = {}) {
+  if (!clearMatchmakingOffer(offer)) return false;
+  const removePlayerId = options.removePlayerId || null;
+  const cooldown = options.cooldown !== false;
+  if (reason === 'DECLINED' || reason === 'EXPIRED') {
+    // A player who already declined must never be auto-paired with that same
+    // opponent merely because the ordinary rating window widens later.
+    matchmakingConsentRequiredPairs.add(matchmakingPairKey(offer.first.playerId, offer.second.playerId));
+  }
+  if (cooldown) {
+    matchmakingPairCooldowns.set(
+      matchmakingPairKey(offer.first.playerId, offer.second.playerId),
+      Date.now() + MATCHMAKING_PAIR_COOLDOWN_MS
+    );
+  }
+  const defaultMessage = reason === 'DECLINED'
+    ? 'The match offer was declined. Both players are back in the queue; searching for another opponent.'
+    : reason === 'EXPIRED'
+      ? 'The match offer expired. Both players are back in the queue; searching for another opponent.'
+      : reason === 'PLAYER_CANCELLED'
+        ? 'The other player left the match offer. You remain in the queue.'
+        : reason === 'OPPONENT_DISCONNECTED'
+          ? 'The other player disconnected. You remain in the queue.'
+          : 'The match offer ended. Your search has been updated.';
+
+  for (const entry of [offer.first, offer.second]) {
+    const requeued = entry.playerId !== removePlayerId;
+    if (!requeued) removeQueuedEntry(entry);
+    const socket = getLiveQueueSocket(entry);
+    socket?.emit('matchmaking-offer-ended', {
+      offerId: offer.id,
+      reason,
+      requeued,
+      message: options.message || (requeued ? defaultMessage : 'Your search was cancelled.')
+    });
+  }
+  emitArenaStats();
+  return true;
+}
+
+function cancelMatchmakingOfferForPlayer(playerId, reason = 'PLAYER_CANCELLED') {
+  const offerId = matchmakingOfferByPlayer.get(playerId);
+  if (!offerId) return false;
+  const offer = matchmakingOffers.get(offerId);
+  if (!offer) {
+    matchmakingOfferByPlayer.delete(playerId);
+    return false;
+  }
+  return endMatchmakingOffer(offer, reason, { removePlayerId: playerId });
+}
+
+function expireMatchmakingOffers(now = Date.now()) {
+  for (const offer of [...matchmakingOffers.values()]) {
+    if (offer.expiresAt <= now) endMatchmakingOffer(offer, 'EXPIRED');
+  }
+  for (const [key, expiresAt] of matchmakingPairCooldowns) {
+    if (expiresAt <= now) matchmakingPairCooldowns.delete(key);
+  }
+  for (const pairKey of matchmakingConsentRequiredPairs) {
+    const [firstId, secondId] = pairKey.split('::');
+    if (!matchmakingQueue.has(firstId) || !matchmakingQueue.has(secondId)) matchmakingConsentRequiredPairs.delete(pairKey);
+  }
+}
+
+function createMatchmakingOffer(pair) {
+  if (!pair?.first || !pair?.second || pair.first.playerId === pair.second.playerId) return false;
+  if (matchmakingQueue.get(pair.first.playerId) !== pair.first || matchmakingQueue.get(pair.second.playerId) !== pair.second) return false;
+  if (matchmakingOfferByPlayer.has(pair.first.playerId) || matchmakingOfferByPlayer.has(pair.second.playerId)) return false;
+  if (!getLiveQueueSocket(pair.first) || !getLiveQueueSocket(pair.second)) return false;
+
+  const offer = {
+    id: randomUUID(), first: pair.first, second: pair.second,
+    timeControl: pair.first.timeControl,
+    ratingGap: Math.abs(Number(pair.first.rating) - Number(pair.second.rating)),
+    createdAt: Date.now(), expiresAt: Date.now() + MATCHMAKING_OFFER_TTL_MS,
+    responses: new Map()
+  };
+  matchmakingOffers.set(offer.id, offer);
+  matchmakingOfferByPlayer.set(pair.first.playerId, offer.id);
+  matchmakingOfferByPlayer.set(pair.second.playerId, offer.id);
+  emitMatchmakingOfferToEntry(offer, pair.first);
+  emitMatchmakingOfferToEntry(offer, pair.second);
+  lastNoPairReason = 'CONSENT_OFFERS_SENT';
+  emitArenaStats();
+  return true;
 }
 
 function emitMatchmakingError(entry, message, reconnect = false, requeue = false) {
@@ -1948,13 +2110,18 @@ async function createPublicMatchFromQueue(first, second) {
 }
 
 async function processMatchmakingQueue() {
+  expireMatchmakingOffers(Date.now());
+  if (matchmakingQueue.size < 2) lastNoPairReason = null;
   if (!serviceReady || shuttingDown || matchmakingProcessing || matchmakingQueue.size < 2) return;
   matchmakingProcessing = true;
+  lastMatchmakingRunAt = Date.now();
   let statsChanged = false;
   try {
     // Remove stale sockets, deleted accounts and players who already own a room.
+    // Players with an active consent offer remain reserved in the queue until
+    // both respond or the offer expires.
     for (const entry of [...matchmakingQueue.values()]) {
-      if (matchmakingReservations.has(entry.playerId)) continue;
+      if (matchmakingReservations.has(entry.playerId) || matchmakingOfferByPlayer.has(entry.playerId)) continue;
       const socket = getLiveQueueSocket(entry);
       const occupied = playerRoom(entry.playerId);
       if (!socket || occupied) {
@@ -1965,21 +2132,69 @@ async function processMatchmakingQueue() {
       }
     }
 
-    let created = 0;
-    while (created < MATCHMAKING_BATCH_LIMIT && matchmakingQueue.size >= 2 && rooms.size < MAX_ROOMS) {
-      const eligible = [...matchmakingQueue.values()].filter(entry =>
-        !matchmakingReservations.has(entry.playerId) && !deletingPlayerIds.has(entry.playerId) &&
-        getLiveQueueSocket(entry) && !playerRoom(entry.playerId));
-      const pair = findCompatibleMatchPair(eligible, Date.now());
-      if (!pair) break;
-      const consumed = await createPublicMatchFromQueue(pair.first, pair.second);
-      if (!consumed) {
-        // Stale queue entries will be pruned on the next sweep. Avoid spinning
-        // inside this pass when a socket changes during pair selection.
-        break;
+    let processed = 0;
+    if (matchmakingQueue.size >= 2 && isAtRoomCapacity()) {
+      lastNoPairReason = 'ROOM_CAPACITY_REACHED';
+    }
+    while (processed < MATCHMAKING_BATCH_LIMIT && matchmakingQueue.size >= 2 && !isAtRoomCapacity()) {
+      // A pair that both players already accepted always gets first priority.
+      const approvedPair = approvedMatchPairs.shift();
+      if (approvedPair) {
+        const { first, second } = approvedPair;
+        if (matchmakingQueue.get(first.playerId) !== first || matchmakingQueue.get(second.playerId) !== second) continue;
+        const consumed = await createPublicMatchFromQueue(first, second);
+        if (!consumed) break;
+        statsChanged = true;
+        processed += 1;
+        continue;
       }
-      statsChanged = true;
-      created += 1;
+
+      const eligible = [...matchmakingQueue.values()].filter(entry =>
+        !matchmakingReservations.has(entry.playerId) && !matchmakingOfferByPlayer.has(entry.playerId) &&
+        !deletingPlayerIds.has(entry.playerId) && getLiveQueueSocket(entry) && !playerRoom(entry.playerId));
+      const decisionAt = Date.now();
+      const coolingPairs = new Set([...matchmakingPairCooldowns]
+        .filter(([, expiresAt]) => expiresAt > decisionAt)
+        .map(([key]) => key));
+      // A pair that recently declined, timed out, cancelled, or disconnected
+      // must not be immediately auto-paired again during its short cooldown.
+      const excludedAutomaticPairs = new Set([
+        ...matchmakingConsentRequiredPairs,
+        ...coolingPairs
+      ]);
+      const automaticPair = findCompatibleMatchPair(eligible, decisionAt, excludedAutomaticPairs);
+      if (automaticPair) {
+        lastNoPairReason = null;
+        const consumed = await createPublicMatchFromQueue(automaticPair.first, automaticPair.second);
+        if (!consumed) break;
+        statsChanged = true;
+        processed += 1;
+        continue;
+      }
+
+      // No normal-range pair is available. Offer the globally closest-rated
+      // same-clock pair, even above 500 points; the room is not created unless
+      // BOTH authenticated players explicitly accept.
+      const consentPair = findNearestConsentMatchPair(eligible, decisionAt, coolingPairs);
+      if (consentPair) {
+        if (!createMatchmakingOffer(consentPair)) break;
+        processed += 1;
+        continue;
+      }
+
+      const reason = eligible.length < 2 && matchmakingOffers.size
+        ? 'CONSENT_OFFERS_PENDING'
+        : eligible.length < 2
+          ? 'NO_LIVE_ELIGIBLE_PAIR'
+        : coolingPairs.size ? 'PAIR_COOLDOWN' : getMatchmakingBlockReason(eligible, decisionAt);
+      lastNoPairReason = reason;
+      if (reason !== 'NO_LIVE_ELIGIBLE_PAIR' &&
+          (reason !== lastLoggedMatchmakingBlockReason || decisionAt - lastNoPairDiagnosticAt >= 30_000)) {
+        console.warn(`[matchmaking] waiting: reason=${reason} eligible=${eligible.length} queued=${matchmakingQueue.size} clocks=${JSON.stringify(getQueueDiagnostics(decisionAt).queueByTimeControl)}`);
+        lastLoggedMatchmakingBlockReason = reason;
+        lastNoPairDiagnosticAt = decisionAt;
+      }
+      break;
     }
   } finally {
     matchmakingProcessing = false;
@@ -2191,20 +2406,27 @@ io.on('connection', socket => {
   connectedPlayers.set(player.id, socket.id);
   const priorQueueEntry = matchmakingQueue.get(player.id);
   if (priorQueueEntry) {
-    // Mutate the existing ticket so an in-flight reserved pair observes the
-    // latest socket ID without losing its queuedAt or object identity.
+    // Preserve queue identity and original wait priority across socket replacement.
     priorQueueEntry.socketId = socket.id;
   }
   socket.emit('authenticated', { player: publicPlayer(player) });
+  const pendingOfferId = matchmakingOfferByPlayer.get(player.id);
+  const pendingOffer = pendingOfferId ? matchmakingOffers.get(pendingOfferId) : null;
+  if (pendingOffer) {
+    const offeredEntry = pendingOffer.first.playerId === player.id ? pendingOffer.first : pendingOffer.second;
+    emitMatchmakingOfferToEntry(pendingOffer, offeredEntry);
+  }
   emitArenaStats();
   resumePlayerRoom(socket);
 
   function ensureNotQueued() {
+    const endedOffer = cancelMatchmakingOfferForPlayer(player.id, 'PLAYER_CANCELLED');
     const entry = matchmakingQueue.get(player.id);
-    if (entry && entry.socketId === socket.id && !matchmakingReservations.has(player.id)) {
-      matchmakingQueue.delete(player.id);
-      socket.emit('matchmaking-cancelled');
+    const removedEntry = Boolean(entry && entry.socketId === socket.id && !matchmakingReservations.has(player.id) && matchmakingQueue.delete(player.id));
+    if (removedEntry) socket.emit('matchmaking-cancelled');
+    if (endedOffer || removedEntry) {
       emitArenaStats();
+      processMatchmakingQueue().catch(error => console.error('Queue processing after leaving search failed:', error));
     }
   }
 
@@ -2213,7 +2435,7 @@ io.on('connection', socket => {
       socket.emit('matchmaking-error', { message: 'Account deletion is in progress.' });
       return;
     }
-    if (rooms.size >= MAX_ROOMS) {
+    if (isAtRoomCapacity()) {
       socket.emit('matchmaking-error', { message: 'The online arena is at capacity. Try again shortly.' });
       return;
     }
@@ -2227,7 +2449,27 @@ io.on('connection', socket => {
       return;
     }
 
-    const timeControl = Object.hasOwn(TIME_CONTROLS, payload?.timeControl) ? payload.timeControl : '5+0';
+    if (!Object.hasOwn(TIME_CONTROLS, payload?.timeControl)) {
+      socket.emit('matchmaking-error', {
+        message: 'Invalid time control. Please select a supported clock and search again.',
+        requeue: false, code: 'INVALID_TIME_CONTROL'
+      });
+      return;
+    }
+    const timeControl = payload.timeControl;
+    const activeOfferId = matchmakingOfferByPlayer.get(player.id);
+    const activeOffer = activeOfferId ? matchmakingOffers.get(activeOfferId) : null;
+    if (activeOffer) {
+      const existingEntry = activeOffer.first.playerId === player.id ? activeOffer.first : activeOffer.second;
+      if (timeControl !== existingEntry.timeControl) {
+        socket.emit('matchmaking-error', { message: 'Please respond to your current opponent offer before changing the match clock.', code: 'MATCH_OFFER_PENDING' });
+        return;
+      }
+      existingEntry.socketId = socket.id;
+      socket.emit('matchmaking-queued', { timeControl: existingEntry.timeControl, queuedAt: existingEntry.queuedAt, offerPending: true });
+      emitMatchmakingOfferToEntry(activeOffer, existingEntry);
+      return;
+    }
     const ratingFormat = getRatingFormatForTimeControl(timeControl);
     const ratingState = getPlayerRatingState(player, ratingFormat);
     const previous = matchmakingQueue.get(player.id);
@@ -2248,22 +2490,69 @@ io.on('connection', socket => {
     processMatchmakingQueue().catch(error => console.error('Matchmaking queue processing failed:', error));
   });
 
+  socket.on('matchmaking-offer-response', payload => {
+    const offerId = String(payload?.offerId || '');
+    const expectedOfferId = matchmakingOfferByPlayer.get(player.id);
+    if (!offerId || offerId !== expectedOfferId) return;
+    const offer = matchmakingOffers.get(offerId);
+    if (!offer) {
+      matchmakingOfferByPlayer.delete(player.id);
+      return;
+    }
+    if (offer.expiresAt <= Date.now()) {
+      endMatchmakingOffer(offer, 'EXPIRED');
+      emitArenaStats();
+      processMatchmakingQueue().catch(error => console.error('Queue processing after offer expiry failed:', error));
+      return;
+    }
+    const respondingEntry = offer.first.playerId === player.id ? offer.first : offer.second;
+    const otherEntry = offer.first.playerId === player.id ? offer.second : offer.first;
+    if (matchmakingQueue.get(player.id) !== respondingEntry ||
+        connectedPlayers.get(player.id) !== socket.id || !socket.connected) return;
+    if (offer.responses.has(player.id)) return;
+
+    if (payload?.accept !== true) {
+      // A decline is not a cancellation: BOTH original queue tickets remain,
+      // retaining their original queuedAt priority for the next opponent.
+      endMatchmakingOffer(offer, 'DECLINED');
+      emitArenaStats();
+      processMatchmakingQueue().catch(error => console.error('Queue processing after declined offer failed:', error));
+      return;
+    }
+
+    offer.responses.set(player.id, true);
+    socket.emit('matchmaking-offer-status', { offerId, status: 'accepted_waiting', message: 'You accepted. Waiting for the other player.' });
+    const otherSocket = getLiveQueueSocket(otherEntry);
+    otherSocket?.emit('matchmaking-offer-status', { offerId, status: 'opponent_accepted', message: 'The other player accepted. Your response is still needed.' });
+
+    if (offer.responses.size === 2) {
+      clearMatchmakingOffer(offer);
+      approvedMatchPairs.push({ first: offer.first, second: offer.second, offerId });
+      for (const entry of [offer.first, offer.second]) {
+        getLiveQueueSocket(entry)?.emit('matchmaking-offer-status', { offerId, status: 'both_accepted', message: 'Both players accepted. Preparing your match…' });
+      }
+      processMatchmakingQueue().catch(error => console.error('Accepted matchmaking pair processing failed:', error));
+    }
+  });
+
   socket.on('cancel-match', () => {
     if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
     if (matchmakingReservations.has(player.id)) {
       socket.emit('matchmaking-error', { message: 'A match is already being secured. Please wait for the match result.' });
       return;
     }
+    cancelMatchmakingOfferForPlayer(player.id, 'PLAYER_CANCELLED');
     const entry = matchmakingQueue.get(player.id);
     if (entry && entry.socketId === socket.id) matchmakingQueue.delete(player.id);
     socket.emit('matchmaking-cancelled');
     emitArenaStats();
+    processMatchmakingQueue().catch(error => console.error('Queue processing after cancellation failed:', error));
   });
 
   socket.on('create-room', async payload => {
     if (deletingPlayerIds.has(player.id)) return reject(socket, 'Account deletion is in progress.');
     if (!actionAllowed({ roomActionTimesByPlayer: socket.data.playerActionTimes }, player.id, 5)) return reject(socket, 'Please wait before creating another room.');
-    if (rooms.size >= MAX_ROOMS) return reject(socket, 'The private-room service is at capacity.');
+    if (isAtRoomCapacity()) return reject(socket, 'The private-room service is at capacity.');
     const occupiedRoom = playerRoom(player.id);
     if (occupiedRoom && occupiedRoom.status !== 'finished') return reject(socket, 'Leave your current game before creating another room.');
     if (matchmakingReservations.has(player.id)) return reject(socket, 'A public match is being secured. Please wait before creating a private room.');
@@ -2680,6 +2969,7 @@ io.on('connection', socket => {
   socket.on('disconnect', async () => {
     let statsChanged = false;
     if (connectedPlayers.get(player.id) === socket.id) {
+      cancelMatchmakingOfferForPlayer(player.id, 'OPPONENT_DISCONNECTED');
       connectedPlayers.delete(player.id);
       statsChanged = true;
     }
@@ -2688,7 +2978,10 @@ io.on('connection', socket => {
       matchmakingQueue.delete(player.id);
       statsChanged = true;
     }
-    if (statsChanged) emitArenaStats();
+    if (statsChanged) {
+      emitArenaStats();
+      processMatchmakingQueue().catch(error => console.error('Queue processing after disconnect failed:', error));
+    }
     if (deletingPlayerIds.has(player.id)) return;
     const room = rooms.get(socket.data.room);
     const seat = room?.players.find(item => item.id === player.id && item.socketId === socket.id);
@@ -2706,6 +2999,7 @@ const maintenanceTimer = setInterval(async () => {
   maintenanceRunning = true;
   try {
   const now = Date.now();
+  expireMatchmakingOffers(now);
   if (now - lastMatchmakingSweepAt >= MATCHMAKING_SWEEP_MS) {
     lastMatchmakingSweepAt = now;
     processMatchmakingQueue().catch(error => console.error('Scheduled matchmaking sweep failed:', error));
@@ -2826,14 +3120,14 @@ async function start() {
     httpServer.listen(port, '0.0.0.0');
   });
 
-  console.log(`Chess Knockz multiplayer service v0.6.2 HTTP listener active on ${port}; storage startup is pending.`);
+  console.log(`Chess Knockz multiplayer service v0.6.4 HTTP listener active on ${port}; storage startup is pending.`);
   console.log('Waiting for PostgreSQL ownership and durable state recovery before enabling game traffic.');
   startupPromise = loadStoreWithLockRetry();
   try {
     await startupPromise;
     if (shuttingDown) return;
     serviceReady = true;
-    console.log(`Chess Knockz multiplayer service v0.6.2 READY on ${port}`);
+    console.log(`Chess Knockz multiplayer service v0.6.4 READY on ${port}`);
     console.log(`Persistence: ${storageMode}${databaseClient ? ' (database lock held; one instance only)' : ` (${storeFile})`}`);
   } finally {
     startupPromise = null;
