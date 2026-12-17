@@ -87,7 +87,6 @@ const matchmakingReservations = new Set();
 const matchmakingOffers = new Map();
 const matchmakingOfferByPlayer = new Map();
 const matchmakingPairCooldowns = new Map();
-const matchmakingConsentRequiredPairs = new Set();
 const approvedMatchPairs = [];
 const connectedPlayers = new Map();
 // Tombstones block new HTTP/socket work while an account deletion is in progress.
@@ -1558,7 +1557,7 @@ app.use((request, response, next) => {
 app.get('/health', (_request, response) => response.status(200).json({
   ok: true, ready: serviceReady,
   startupState: serviceReady ? 'ready' : shuttingDown ? 'stopping' : 'starting',
-  service: 'Chess Knockz multiplayer service', version: '0.6.4',
+  service: 'Chess Knockz multiplayer service', version: '0.6.5',
   storage: storageMode, activeRooms: activeRoomCount(),
   queuedPlayers: matchmakingQueue.size, connectedPlayers: connectedPlayers.size,
   matchmaking: getQueueDiagnostics()
@@ -1895,12 +1894,7 @@ function clearMatchmakingOffer(offer) {
 function endMatchmakingOffer(offer, reason, options = {}) {
   if (!clearMatchmakingOffer(offer)) return false;
   const removePlayerId = options.removePlayerId || null;
-  const cooldown = options.cooldown !== false;
-  if (reason === 'DECLINED' || reason === 'EXPIRED') {
-    // A player who already declined must never be auto-paired with that same
-    // opponent merely because the ordinary rating window widens later.
-    matchmakingConsentRequiredPairs.add(matchmakingPairKey(offer.first.playerId, offer.second.playerId));
-  }
+  const cooldown = reason === 'DECLINED' || reason === 'EXPIRED';
   if (cooldown) {
     matchmakingPairCooldowns.set(
       matchmakingPairKey(offer.first.playerId, offer.second.playerId),
@@ -1949,10 +1943,6 @@ function expireMatchmakingOffers(now = Date.now()) {
   }
   for (const [key, expiresAt] of matchmakingPairCooldowns) {
     if (expiresAt <= now) matchmakingPairCooldowns.delete(key);
-  }
-  for (const pairKey of matchmakingConsentRequiredPairs) {
-    const [firstId, secondId] = pairKey.split('::');
-    if (!matchmakingQueue.has(firstId) || !matchmakingQueue.has(secondId)) matchmakingConsentRequiredPairs.delete(pairKey);
   }
 }
 
@@ -2156,13 +2146,8 @@ async function processMatchmakingQueue() {
       const coolingPairs = new Set([...matchmakingPairCooldowns]
         .filter(([, expiresAt]) => expiresAt > decisionAt)
         .map(([key]) => key));
-      // A pair that recently declined, timed out, cancelled, or disconnected
-      // must not be immediately auto-paired again during its short cooldown.
-      const excludedAutomaticPairs = new Set([
-        ...matchmakingConsentRequiredPairs,
-        ...coolingPairs
-      ]);
-      const automaticPair = findCompatibleMatchPair(eligible, decisionAt, excludedAutomaticPairs);
+      // Exclude only the exact pair while its temporary cooldown remains active.
+      const automaticPair = findCompatibleMatchPair(eligible, decisionAt, coolingPairs);
       if (automaticPair) {
         lastNoPairReason = null;
         const consumed = await createPublicMatchFromQueue(automaticPair.first, automaticPair.second);
@@ -3120,14 +3105,14 @@ async function start() {
     httpServer.listen(port, '0.0.0.0');
   });
 
-  console.log(`Chess Knockz multiplayer service v0.6.4 HTTP listener active on ${port}; storage startup is pending.`);
+  console.log(`Chess Knockz multiplayer service v0.6.5 HTTP listener active on ${port}; storage startup is pending.`);
   console.log('Waiting for PostgreSQL ownership and durable state recovery before enabling game traffic.');
   startupPromise = loadStoreWithLockRetry();
   try {
     await startupPromise;
     if (shuttingDown) return;
     serviceReady = true;
-    console.log(`Chess Knockz multiplayer service v0.6.4 READY on ${port}`);
+    console.log(`Chess Knockz multiplayer service v0.6.5 READY on ${port}`);
     console.log(`Persistence: ${storageMode}${databaseClient ? ' (database lock held; one instance only)' : ` (${storeFile})`}`);
   } finally {
     startupPromise = null;

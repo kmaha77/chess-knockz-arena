@@ -143,17 +143,23 @@ test('both acceptances are required and accepted pairs return to the serialized 
   assert.match(response, /processMatchmakingQueue\(\)/);
 });
 
-test('active pair cooldowns are excluded from automatic matching as well as consent offers', () => {
+test('active cooldown excludes only the same pair from automatic and consent matching', () => {
   const body = section(server, 'async function processMatchmakingQueue()', "app.get('/api/stats'");
-  assert.match(body, /const excludedAutomaticPairs = new Set\(\[\s*\.\.\.matchmakingConsentRequiredPairs,\s*\.\.\.coolingPairs/);
-  assert.match(body, /findCompatibleMatchPair\(eligible, decisionAt, excludedAutomaticPairs\)/);
+  assert.match(body, /const coolingPairs = new Set/);
+  assert.match(body, /findCompatibleMatchPair\(eligible, decisionAt, coolingPairs\)/);
+  assert.match(body, /findNearestConsentMatchPair\(eligible, decisionAt, coolingPairs\)/);
+  assert.doesNotMatch(body, /matchmakingConsentRequiredPairs/);
 });
 
-test('consent offers expire and pair cooldown avoids immediately repeating the same rejected pair', () => {
-  assert.match(server, /expireMatchmakingOffers\(now\)/);
-  assert.match(server, /matchmakingPairCooldowns\.set/);
-  assert.match(server, /MATCHMAKING_PAIR_COOLDOWN_MS/);
-  assert.match(server, /coolingPairs/);
+test('only declined or expired offers create temporary same-pair cooldowns', () => {
+  const ending = section(server, 'function endMatchmakingOffer(', 'function cancelMatchmakingOfferForPlayer(');
+  assert.match(ending, /const cooldown = reason === 'DECLINED' \|\| reason === 'EXPIRED'/);
+  assert.match(ending, /matchmakingPairCooldowns\.set/);
+
+  const expiry = section(server, 'function expireMatchmakingOffers(', 'function createMatchmakingOffer(');
+  assert.match(expiry, /if \(expiresAt <= now\) matchmakingPairCooldowns.delete\(key\)/);
+  assert.match(server, /MATCHMAKING_PAIR_COOLDOWN_MS = 60_000/);
+  assert.doesNotMatch(server, /matchmakingConsentRequiredPairs/);
 });
 
 test('frontend displays both ratings and explicit accept/decline choices', () => {
