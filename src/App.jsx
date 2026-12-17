@@ -1606,7 +1606,7 @@ function TimeControlPicker({ timeControl, setTimeControl, disabled = false }) { 
         ? (connected ? 'Your search is active. We are checking the closest-rated players on the selected clock.' : 'Your search will resume automatically when the arena connection returns.')
         : 'Challenge another player on the same clock. Your Arena Rating updates when the match concludes.'}</p>
       <TimeControlPicker timeControl={timeControl} setTimeControl={setTimeControl} disabled={searching}/>
-      {matchmakingOffer && <section className="matchmaking-offer-card" role="dialog" aria-live="polite" aria-labelledby="matchmaking-offer-title">
+      {matchmakingOffer && <div className="matchmaking-offer-overlay" role="presentation"><section className="matchmaking-offer-card" role="dialog" aria-modal="true" aria-live="polite" aria-labelledby="matchmaking-offer-title">
         <div className="eyebrow">OPPONENT AVAILABLE · CONSENT REQUIRED</div>
         <h3 id="matchmaking-offer-title">A wider-rating match is available</h3>
         <p>{matchmakingOffer.opponent?.name || 'Another Chess Knockz player'} wants to play on the same clock. Review the rating difference before accepting.</p>
@@ -1622,7 +1622,7 @@ function TimeControlPicker({ timeControl, setTimeControl, disabled = false }) { 
           <button className="secondary-button" disabled={Boolean(matchmakingOffer.myResponse) || !connected} onClick={() => onOfferResponse(false)}>Decline & keep searching</button>
         </div>
         <small className="matchmaking-offer-footnote">Declining or letting the offer expire puts both players back in the queue. We will try the next closest-rated opponent.</small>
-      </section>}
+      </section></div>}
       {searching && <button className="secondary-button large" onClick={onCancel}><X size={17}/> Cancel search</button>}
       {!searching && <button className="primary-button large" disabled={!connected} onClick={onFind}><Swords size={18}/> Find opponent <ChevronRight size={17}/></button>}
       {!connected && <div className="matchmaking-note"><small>{connectionError || 'Unable to connect to the arena server. Check your network and try again.'}</small><button className="secondary-button" onClick={onRetry}>Retry connection</button></div>}

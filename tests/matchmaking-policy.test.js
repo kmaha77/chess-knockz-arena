@@ -175,3 +175,33 @@ test('automatic matcher skips a pair that previously declined a consent offer', 
   const excluded = new Set(['a::b']);
   assert.equal(findCompatibleMatchPair(entries, 5_000, excluded), null);
 });
+
+test('150 points auto-match while 151 points require consent on every supported clock', () => {
+  const clocks = ['1+0', '3+2', '5+0', '10+0', '15+10'];
+
+  for (const timeControl of clocks) {
+    const within = [
+      queued(`${timeControl}-a`, timeControl, 1000, 1),
+      queued(`${timeControl}-b`, timeControl, 1150, 2)
+    ];
+
+    const beyond = [
+      queued(`${timeControl}-a`, timeControl, 1000, 1),
+      queued(`${timeControl}-b`, timeControl, 1151, 2)
+    ];
+
+    const automatic = findCompatibleMatchPair(within, 10_000);
+    assert.ok(automatic, `${timeControl}: 150 points should auto-match`);
+    assert.equal(automatic.ratingGap, 150);
+
+    assert.equal(
+      findCompatibleMatchPair(beyond, 10_000),
+      null,
+      `${timeControl}: 151 points must not auto-match`
+    );
+
+    const offer = findNearestConsentMatchPair(beyond, 10_000);
+    assert.ok(offer, `${timeControl}: 151 points should require consent`);
+    assert.equal(offer.ratingGap, 151);
+  }
+});

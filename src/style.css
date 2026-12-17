@@ -8266,3 +8266,32 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
   .matchmaking-offer-ratings > div { padding: 8px 6px; }
   .matchmaking-offer-actions { grid-template-columns: 1fr; }
 }
+
+/* CHESS KNOCKZ MATCHMAKING OFFER VIEWPORT OVERLAY */
+.matchmaking-offer-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 10000 !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: max(16px, env(safe-area-inset-top))
+           16px
+           max(16px, env(safe-area-inset-bottom)) !important;
+  box-sizing: border-box !important;
+  background: rgba(7, 12, 22, .72) !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.matchmaking-offer-overlay .matchmaking-offer-card {
+  position: relative !important;
+  z-index: 1 !important;
+  width: min(100%, 460px) !important;
+  max-width: 460px !important;
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 32px) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+}

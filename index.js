@@ -2457,6 +2457,7 @@ io.on('connection', socket => {
     }
     const ratingFormat = getRatingFormatForTimeControl(timeControl);
     const ratingState = getPlayerRatingState(player, ratingFormat);
+    const matchmakingRating = getPlayerRatingState(player, 'rapid');
     const previous = matchmakingQueue.get(player.id);
     const sameSearch = previous && previous.socketId === socket.id && previous.timeControl === timeControl;
     const queuedAt = sameSearch ? previous.queuedAt : Date.now();
@@ -2464,7 +2465,7 @@ io.on('connection', socket => {
       playerId: player.id,
       socketId: socket.id,
       name: player.name,
-      rating: Number(ratingState.rating) || INITIAL_ARENA_RATING,
+      rating: Number(matchmakingRating.rating) || INITIAL_ARENA_RATING,
       ratingDeviation: Number(ratingState.rd) || 350,
       timeControl,
       queuedAt
