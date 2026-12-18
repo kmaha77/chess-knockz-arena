@@ -8295,3 +8295,283 @@ html.ck-keyboard-open .main-area:has(.puzzle-filter-row) {
   margin: 0 !important;
   box-sizing: border-box !important;
 }
+/* CHESS KNOCKZ CONSENT BUTTON RESPONSIVE FIX V1 */
+.matchmaking-offer-overlay,
+.matchmaking-offer-overlay * {
+  box-sizing: border-box !important;
+}
+
+.matchmaking-offer-overlay .matchmaking-offer-card {
+  width: min(100%, 460px) !important;
+  min-width: 0 !important;
+}
+
+.matchmaking-offer-overlay .matchmaking-offer-actions {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  gap: 12px !important;
+}
+
+.matchmaking-offer-overlay .matchmaking-offer-actions button {
+  display: flex !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  min-height: 54px !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+  justify-content: center !important;
+  text-align: center !important;
+  margin: 0 !important;
+}
+
+/* CHESS_KNOCKZ_PREMIUM_MOBILE_UI_V1 — isolated visual layer */
+:root {
+  --ck-premium-gold: #c9a227;
+  --ck-premium-gold-soft: rgba(201, 162, 39, .22);
+  --ck-premium-green: #35c978;
+  --ck-premium-ease: cubic-bezier(.22, .75, .25, 1);
+}
+
+/* Android tap feedback: remove the default blue WebView rectangle. */
+*, *::before, *::after { -webkit-tap-highlight-color: transparent; }
+
+/* Home: fade the decorative board behind the logo so the mark blends naturally. */
+.ck-home-stage .ck-stage-board {
+  opacity: .012 !important;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 28%, transparent 78%);
+  mask-image: radial-gradient(ellipse at center, #000 28%, transparent 78%);
+  pointer-events: none;
+}
+.ck-home-brand { position: relative; isolation: isolate; }
+.ck-home-logo-wrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 22px;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 70%, transparent 100%);
+  mask-image: radial-gradient(ellipse at center, #000 70%, transparent 100%);
+}
+.ck-home-logo-wrap::after {
+  content: "";
+  position: absolute;
+  inset: -30% auto -30% -65%;
+  width: 38%;
+  transform: skewX(-22deg);
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.42), transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: ck-logo-glint 7.5s ease-in-out 1.8s infinite;
+}
+.ck-home-logo { display: block; position: relative; z-index: 1; }
+@keyframes ck-logo-glint {
+  0%, 72%, 100% { left: -65%; opacity: 0; }
+  76% { opacity: .75; }
+  88% { left: 135%; opacity: .45; }
+}
+
+/* Four home cards: one shared geometry and a restrained staggered entrance. */
+.ck-arena-home .ck-home-grid > .ck-mode-btn {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 0 !important;
+  min-width: 0;
+  min-height: 82px;
+  text-align: left !important;
+  transform-origin: center;
+  animation: ck-home-card-in .38s var(--ck-premium-ease) both;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.ck-arena-home .ck-home-grid > .ck-mode-btn:nth-child(1) { animation-delay: 0ms; }
+.ck-arena-home .ck-home-grid > .ck-mode-btn:nth-child(2) { animation-delay: 60ms; }
+.ck-arena-home .ck-home-grid > .ck-mode-btn:nth-child(3) { animation-delay: 120ms; }
+.ck-arena-home .ck-home-grid > .ck-mode-btn:nth-child(4) { animation-delay: 180ms; }
+.ck-arena-home .ck-home-grid > .ck-mode-btn .ck-m-icon {
+  display: grid !important;
+  place-items: center !important;
+  flex: 0 0 46px !important;
+  width: 46px !important;
+  height: 46px !important;
+  min-width: 46px !important;
+  margin: 0 13px 0 0 !important;
+}
+.ck-arena-home .ck-home-grid > .ck-mode-btn .ck-m-copy {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  min-width: 0;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  gap: 4px;
+  text-align: left !important;
+}
+.ck-arena-home .ck-home-grid > .ck-mode-btn:active {
+  transform: scale(.97) !important;
+  transition: transform .12s ease-out;
+}
+@keyframes ck-home-card-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+.ck-title-text-only.ck-title-animated { animation: ck-tagline-enter .32s var(--ck-premium-ease) both; }
+@keyframes ck-tagline-enter { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+.ck-home-live .green-dot, .status-tag .green-dot {
+  box-shadow: 0 0 0 0 rgba(53,201,120,.55);
+  animation: ck-online-pulse 2s ease-out infinite;
+}
+@keyframes ck-online-pulse { 0% { box-shadow: 0 0 0 0 rgba(53,201,120,.5); } 70% { box-shadow: 0 0 0 7px rgba(53,201,120,0); } 100% { box-shadow: 0 0 0 0 rgba(53,201,120,0); } }
+
+/* Matchmaking: radar and elapsed time replace disabled-looking clock controls. */
+.matchmaking-orbit { position: relative; isolation: isolate; }
+.ck-radar-rings { position: absolute; inset: -5px; display: grid; place-items: center; pointer-events: none; z-index: 0; }
+.ck-radar-ring {
+  position: absolute;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1.5px solid rgba(201,162,39,.72);
+  border-radius: 50%;
+  opacity: 0;
+  animation: ck-radar-wave 2.1s ease-out infinite;
+}
+.ck-radar-ring:nth-child(2) { animation-delay: .7s; }
+.ck-radar-ring:nth-child(3) { animation-delay: 1.4s; }
+.matchmaking-emblem { position: relative; z-index: 2; }
+.matchmaking-card.searching .matchmaking-emblem { animation: ck-sword-float 2.3s ease-in-out infinite; }
+@keyframes ck-radar-wave { 0% { transform: scale(.42); opacity: .78; } 100% { transform: scale(1.72); opacity: 0; } }
+@keyframes ck-sword-float { 0%,100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-5px) rotate(3deg); } }
+.ck-search-timer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  width: min(100%, 260px);
+  margin: 17px auto 18px;
+  padding: 12px 17px;
+  border: 1px solid rgba(201,162,39,.28);
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(201,162,39,.12), rgba(201,162,39,.035));
+  color: var(--ck-premium-gold);
+}
+.ck-search-timer-label { font-size: 10px; letter-spacing: .15em; font-weight: 800; }
+.ck-search-timer strong { min-width: 54px; font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+.ck-find-opponent-button:not(:disabled) { animation: ck-find-pulse 2.4s ease-in-out infinite; }
+@keyframes ck-find-pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(201,162,39,0); } 50% { box-shadow: 0 0 0 5px rgba(201,162,39,.12); } }
+
+/* Entering a match: opponent and player panels arrive from opposite sides. */
+.game-page .board-section > .opponent-strip:not(.bottom-player) { animation: ck-player-from-left .42s var(--ck-premium-ease) both; }
+.game-page .board-section > .opponent-strip.bottom-player { animation: ck-player-from-right .42s var(--ck-premium-ease) both; }
+@keyframes ck-player-from-left { from { opacity: 0; transform: translateX(-22px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes ck-player-from-right { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: translateX(0); } }
+
+/* Board feedback: the checked king and capture square receive brief, local feedback. */
+.board-square.ck-king-in-check { position: relative; z-index: 1; animation: ck-check-square .82s ease-in-out infinite alternate; }
+@keyframes ck-check-square { from { box-shadow: inset 0 0 5px 1px rgba(220,38,38,.18); } to { box-shadow: inset 0 0 19px 6px rgba(220,38,38,.78); } }
+.board-square.ck-capture-square::after {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  border: 2px solid rgba(201,162,39,.85);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: ck-capture-flash .48s ease-out both;
+}
+@keyframes ck-capture-flash { from { opacity: .9; transform: scale(.55); } to { opacity: 0; transform: scale(1.3); } }
+
+/* Checkmate popup: a brief dramatic dim and crown arrival, using existing result logic. */
+.ck-outcome-popup { position: relative; animation: ck-result-drop .48s cubic-bezier(.18,.82,.28,1.18) both; box-shadow: 0 0 0 100vmax rgba(3,7,18,.56), 0 18px 60px rgba(0,0,0,.35); }
+.ck-outcome-popup::before {
+  content: "♛";
+  display: block;
+  margin: 0 auto 8px;
+  color: #f4d36e;
+  font-size: clamp(30px, 7vw, 48px);
+  line-height: 1;
+  text-shadow: 0 0 22px rgba(201,162,39,.5);
+  animation: ck-crown-drop .65s .12s cubic-bezier(.18,.82,.28,1.18) both;
+}
+@keyframes ck-result-drop { from { opacity: 0; transform: translate(-50%, -57%) scale(.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes ck-crown-drop { from { opacity: 0; transform: translateY(-16px) scale(.7); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+/* Profile: animated current rating, smooth progress fill and restrained royal finish. */
+.ck-profile-rating > strong { display: inline-block; font-variant-numeric: tabular-nums; }
+.ck-profile-v2 .ck-profile-progress-track > span,
+.ck-profile-progress-track > span { position: relative; overflow: hidden; transform-origin: left center; animation: ck-progress-arrive .95s .12s var(--ck-premium-ease) both; }
+@keyframes ck-progress-arrive { from { transform: scaleX(0); filter: brightness(1.35); } to { transform: scaleX(1); filter: brightness(1); } }
+.ck-profile-v2 .ck-profile-progress-track > span::after,
+.ck-profile-progress-track > span::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -45%;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.46), transparent);
+  animation: ck-progress-glint 3.8s 1.2s ease-in-out infinite;
+}
+@keyframes ck-progress-glint { 0%,55%,100% { left: -45%; opacity: 0; } 62% { opacity: .8; } 88% { left: 120%; opacity: 0; } }
+.ck-profile-current-title { transform-style: preserve-3d; transition: transform .24s ease, box-shadow .24s ease; }
+.ck-profile-current-title:active { transform: perspective(700px) rotateX(1.5deg) rotateY(-1.5deg) translateY(-1px); }
+.ck-profile-title-art { filter: drop-shadow(0 0 0 rgba(201,162,39,0)); transition: filter .35s ease; }
+.ck-profile-current-title:active .ck-profile-title-art { filter: drop-shadow(0 0 13px rgba(201,162,39,.48)); }
+
+/* Puzzle feedback and screen entry. */
+.puzzle-feedback.success { animation: ck-puzzle-success .38s var(--ck-premium-ease) both; }
+.puzzle-feedback.ck-puzzle-wrong { animation: ck-puzzle-shake .34s ease both; }
+@keyframes ck-puzzle-success { from { transform: scale(.985); } to { transform: scale(1); } }
+@keyframes ck-puzzle-shake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
+.page-content:not(.ck-arena-home) { animation: ck-screen-enter .22s var(--ck-premium-ease) both; }
+@keyframes ck-screen-enter { from { opacity: .72; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Custom mobile navigation active pill instead of Android's default highlight. */
+.mobile-bottom-nav button { position: relative; isolation: isolate; overflow: hidden; }
+.mobile-bottom-nav button::before { content: ""; position: absolute; z-index: -1; inset: 5px 7px; border-radius: 12px; background: transparent; transform: scale(.88); transition: background .2s ease, transform .2s ease; }
+.mobile-bottom-nav button.active::before { background: linear-gradient(135deg, rgba(201,162,39,.2), rgba(201,162,39,.07)); transform: scale(1); }
+.mobile-bottom-nav button.active { color: var(--ck-premium-gold); }
+
+@media (max-width: 380px) {
+  .ck-arena-home .ck-home-grid > .ck-mode-btn { min-height: 74px; padding-left: 10px; padding-right: 9px; }
+  .ck-arena-home .ck-home-grid > .ck-mode-btn .ck-m-icon { flex-basis: 40px !important; width: 40px !important; min-width: 40px !important; height: 40px !important; margin-right: 10px !important; }
+  .ck-arena-home .ck-home-grid > .ck-mode-btn .ck-m-copy b { font-size: .94em; }
+  .ck-search-timer { margin-top: 12px; margin-bottom: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ck-home-logo-wrap::after,
+  .ck-arena-home .ck-home-grid > .ck-mode-btn,
+  .ck-title-text-only.ck-title-animated,
+  .ck-home-live .green-dot,
+  .status-tag .green-dot,
+  .matchmaking-card.searching .matchmaking-emblem,
+  .ck-radar-ring,
+  .ck-find-opponent-button:not(:disabled),
+  .game-board-column > .opponent-strip,
+  .board-square.ck-king-in-check,
+  .board-square.ck-capture-square::after,
+  .ck-outcome-popup,
+  .ck-outcome-popup::before,
+  .ck-profile-v2 .ck-profile-progress-track > span,
+  .ck-profile-progress-track > span,
+  .ck-profile-v2 .ck-profile-progress-track > span::after,
+  .ck-profile-progress-track > span::after,
+  .puzzle-feedback.success,
+  .puzzle-feedback.ck-puzzle-wrong,
+  .page-content:not(.ck-arena-home) { animation: none !important; transition: none !important; }
+  .ck-arena-home .ck-home-grid > .ck-mode-btn { opacity: 1; transform: none; }
+}
+
+/* RATING POOLS VISIBILITY PATCH */
+.ck-profile-v2 .ck-profile-rating-pools { padding: 16px 18px; }
+.ck-profile-v2 .ck-profile-rating-pools .ck-profile-section-heading > small { color: var(--muted2); font-size: 9px; text-align: right; }
+.ck-profile-v2 .ck-rating-pool-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 9px; margin-top: 12px; }
+.ck-profile-v2 .ck-rating-pool { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); }
+.ck-profile-v2 .ck-rating-pool.is-primary { border-color: rgba(212,175,55,.55); background: rgba(212,175,55,.08); }
+.ck-profile-v2 .ck-rating-pool > span { color: var(--muted); font-size: 9px; font-weight: 850; letter-spacing: .1em; text-transform: uppercase; }
+.ck-profile-v2 .ck-rating-pool > strong { color: var(--text); font: 800 21px 'Space Grotesk',sans-serif; font-variant-numeric: tabular-nums; }
+.ck-profile-v2 .ck-rating-pool > small { color: var(--muted2); font-size: 8px; }
+.ranking-format-select { margin-left: auto; }
+@media (max-width: 600px) {
+  .ck-profile-v2 .ck-rating-pool-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+  .ck-profile-v2 .ck-rating-pool { padding: 9px 10px; }
+  .ck-profile-v2 .ck-rating-pool > strong { font-size: 19px; }
+}
