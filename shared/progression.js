@@ -1,44 +1,12 @@
-// Chess Knockz competitive progression.
-// Arena Rating uses Glicko-2. Material balance is an in-game display only.
+// Chess Knockz Arena Elo progression.
+// One universal, zero-sum Arpad Elo rating is shared by every ranked time control.
 
 export const MIN_ARENA_RATING = 100;
 export const INITIAL_ARENA_RATING = 800;
-export const INITIAL_RATING_DEVIATION = 350;
-export const INITIAL_RATING_VOLATILITY = 0.06;
-export const GLICKO2_TAU = 0.5;
-export const GLICKO2_EPSILON = 0.000001;
-export const GLICKO2_SCALE = 173.7178;
-export const GLICKO2_INACTIVITY_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
-
-export const RATING_FORMATS = [
-  { id: 'bullet', label: 'Bullet' },
-  { id: 'blitz', label: 'Blitz' },
-  { id: 'rapid', label: 'Rapid' },
-  { id: 'classical', label: 'Classical' }
-];
-
-export function getRatingFormatForTimeControl(timeControl) {
-  if (timeControl === '1+0') return 'bullet';
-  if (timeControl === '3+2') return 'blitz';
-  if (timeControl === '15+10') return 'classical';
-  return 'rapid';
-}
-
-export function createInitialRatingState(rating = INITIAL_ARENA_RATING) {
-  const safeRating = Math.max(MIN_ARENA_RATING, Number(rating) || INITIAL_ARENA_RATING);
-  return {
-    rating: safeRating,
-    rd: INITIAL_RATING_DEVIATION,
-    volatility: INITIAL_RATING_VOLATILITY,
-    peakRating: safeRating,
-    games: 0,
-    lastRatedAt: null
-  };
-}
-
-export function createInitialRatingsByFormat(rating = INITIAL_ARENA_RATING) {
-  return Object.fromEntries(RATING_FORMATS.map(({ id }) => [id, createInitialRatingState(rating)]));
-}
+export const ELO_K_FACTOR = 32;
+export const ELO_EXPECTED_SCORE_DIVISOR = 400;
+export const ARENA_RATING_SYSTEM = 'chess-knockz-elo';
+export const ARENA_RATING_SYSTEM_VERSION = 'arena-elo-v1';
 
 export const RATING_DIVISIONS = [
   { name: 'Beginner', minimum: 100, maximum: 999 },
@@ -84,18 +52,21 @@ export function getLegacyStageTitle(stageOrTitle, gender = 'male') {
 }
 
 export function getRatingDivision(rating) {
-  const value = Math.max(MIN_ARENA_RATING, Number(rating) || MIN_ARENA_RATING);
+  const number = Number(rating);
+  const value = Math.max(MIN_ARENA_RATING, Number.isFinite(number) ? number : MIN_ARENA_RATING);
   return RATING_DIVISIONS.find(division => value >= division.minimum && value <= division.maximum) || RATING_DIVISIONS[0];
 }
 
 export function getRatingTitle(rating, gender = 'male') {
-  const value = Math.max(0, Number(rating) || 0);
+  const number = Number(rating);
+  const value = Math.max(0, Number.isFinite(number) ? number : 0);
   const stage = [...RATING_TITLE_STAGES].reverse().find(item => value >= item.rating) || null;
   return stage ? { ...stage, name: getLegacyStageTitle(stage, gender) } : null;
 }
 
 export function getRatingTitleProgress(rating, gender = 'male') {
-  const value = Math.max(0, Number(rating) || 0);
+  const number = Number(rating);
+  const value = Math.max(0, Number.isFinite(number) ? number : 0);
   const track = normalizeLegacyGender(gender);
   const current = getRatingTitle(value, track);
   const currentIndex = current ? RATING_TITLE_STAGES.findIndex(stage => stage.rating === current.rating) : -1;
@@ -121,121 +92,193 @@ function finiteNumber(value, fallback) {
   return Number.isFinite(number) ? number : fallback;
 }
 
-function normalizeGlickoState(state = {}) {
+function normalizeRating(value, fallback = INITIAL_ARENA_RATING) {
+  return Math.max(MIN_ARENA_RATING, Math.round(finiteNumber(value, fallback)));
+}
+
+function normalizeEloState(state = {}) {
+  const rating = normalizeRating(state.rating);
   return {
-    rating: Math.max(MIN_ARENA_RATING, finiteNumber(state.rating, INITIAL_ARENA_RATING)),
-    rd: Math.min(INITIAL_RATING_DEVIATION, Math.max(30, finiteNumber(state.rd, INITIAL_RATING_DEVIATION))),
-    volatility: Math.min(0.2, Math.max(0.01, finiteNumber(state.volatility, INITIAL_RATING_VOLATILITY))),
-    lastRatedAt: state.lastRatedAt || null
+    rating,
+    peakRating: Math.max(rating, normalizeRating(state.peakRating, rating)),
+    ratedGames: Math.max(0, Math.floor(finiteNumber(state.ratedGames, 0))),
+    lastRatedAt: typeof state.lastRatedAt === 'string' && Number.isFinite(Date.parse(state.lastRatedAt))
+      ? state.lastRatedAt
+      : null
   };
 }
 
-function g(phi) {
-  return 1 / Math.sqrt(1 + (3 * phi * phi) / (Math.PI * Math.PI));
-}
-
-function expectedScore(mu, opponentMu, opponentPhi) {
-  return 1 / (1 + Math.exp(-g(opponentPhi) * (mu - opponentMu)));
-}
-
-function updateVolatility(phi, sigma, delta, variance) {
-  const tau = GLICKO2_TAU;
-  const epsilon = GLICKO2_EPSILON;
-  const a = Math.log(sigma * sigma);
-  const deltaSquared = delta * delta;
-  const phiSquared = phi * phi;
-
-  const f = x => {
-    const expX = Math.exp(x);
-    const numerator = expX * (deltaSquared - phiSquared - variance - expX);
-    const denominator = 2 * Math.pow(phiSquared + variance + expX, 2);
-    return numerator / denominator - (x - a) / (tau * tau);
+export function createInitialRatingState(rating = INITIAL_ARENA_RATING) {
+  const safeRating = normalizeRating(rating);
+  return {
+    rating: safeRating,
+    peakRating: safeRating,
+    ratedGames: 0,
+    lastRatedAt: null
   };
-
-  let A = a;
-  let B;
-  if (deltaSquared > phiSquared + variance) {
-    B = Math.log(deltaSquared - phiSquared - variance);
-  } else {
-    let k = 1;
-    while (f(a - k * tau) >= 0 && k < 100) k += 1;
-    B = a - k * tau;
-  }
-
-  let fA = f(A);
-  let fB = f(B);
-  let iterations = 0;
-  while (Math.abs(B - A) > epsilon && iterations < 100) {
-    const C = A + ((A - B) * fA) / (fB - fA);
-    const fC = f(C);
-    A = B;
-    fA = fB;
-    B = C;
-    fB = fC;
-    iterations += 1;
-  }
-  return Math.exp(A / 2);
-}
-
-function updateOnePlayer(playerState, opponentState, score) {
-  const player = normalizeGlickoState(playerState);
-  const opponent = normalizeGlickoState(opponentState);
-  const mu = (player.rating - 1500) / GLICKO2_SCALE;
-  const phi = player.rd / GLICKO2_SCALE;
-  const opponentMu = (opponent.rating - 1500) / GLICKO2_SCALE;
-  const opponentPhi = opponent.rd / GLICKO2_SCALE;
-
-  const gOpponent = g(opponentPhi);
-  const expected = expectedScore(mu, opponentMu, opponentPhi);
-  const variance = 1 / (gOpponent * gOpponent * expected * (1 - expected));
-  const delta = variance * gOpponent * (score - expected);
-  const nextVolatility = updateVolatility(phi, player.volatility, delta, variance);
-  const phiStar = Math.sqrt(phi * phi + nextVolatility * nextVolatility);
-  const nextPhi = 1 / Math.sqrt((1 / (phiStar * phiStar)) + (1 / variance));
-  const nextMu = mu + nextPhi * nextPhi * gOpponent * (score - expected);
-  let rating = Math.max(MIN_ARENA_RATING, Math.round(1500 + GLICKO2_SCALE * nextMu));
-  // Keep displayed win/loss deltas directionally honest after integer rounding.
-  const resultDirection = score - expected;
-  if ((score === 1 || resultDirection > 0) && rating <= player.rating) rating = player.rating + 1;
-  if ((score === 0 || resultDirection < 0) && rating >= player.rating) rating = Math.max(MIN_ARENA_RATING, player.rating - 1);
-  const rd = Math.min(INITIAL_RATING_DEVIATION, Math.max(30, Number((GLICKO2_SCALE * nextPhi).toFixed(2))));
-  const volatility = Number(Math.min(0.2, Math.max(0.01, nextVolatility)).toFixed(6));
-
-  return { rating, rd, volatility, lastRatedAt: player.lastRatedAt };
-}
-
-
-/** Inflate rating deviation after inactivity, using one rating period per seven days. */
-export function inflateRatingDeviationForInactivity(state, now = Date.now()) {
-  const player = normalizeGlickoState(state);
-  const lastRatedAt = player.lastRatedAt ? Date.parse(player.lastRatedAt) : NaN;
-  if (!Number.isFinite(lastRatedAt)) return player;
-  const periods = Math.floor(Math.max(0, Number(now) - lastRatedAt) / GLICKO2_INACTIVITY_PERIOD_MS);
-  if (periods < 1) return player;
-  const phi = player.rd / GLICKO2_SCALE;
-  const phiAfter = Math.sqrt(phi * phi + player.volatility * player.volatility * periods);
-  return { ...player, rd: Math.min(INITIAL_RATING_DEVIATION, Number((GLICKO2_SCALE * phiAfter).toFixed(2))) };
 }
 
 /**
- * Applies one completed rated game as a Glicko-2 rating period for both players.
- * Both updates use the pre-game states, so update order cannot affect the result.
- * whiteScore must be 1 (white win), 0.5 (draw), or 0 (white loss).
+ * Standard Arpad Elo expected score. This is intentionally independent of
+ * time control: all public ranked clocks share one Arena Rating.
  */
-export function calculateGlicko2Changes(whiteState, blackState, whiteScore) {
-  const score = Number(whiteScore);
-  if (![0, 0.5, 1].includes(score)) throw new RangeError('whiteScore must be 0, 0.5, or 1.');
-  const whiteBefore = normalizeGlickoState(whiteState);
-  const blackBefore = normalizeGlickoState(blackState);
-  const whiteAfter = updateOnePlayer(whiteBefore, blackBefore, score);
-  const blackAfter = updateOnePlayer(blackBefore, whiteBefore, 1 - score);
+export function calculateExpectedEloScore(playerRating, opponentRating) {
+  const player = normalizeRating(playerRating);
+  const opponent = normalizeRating(opponentRating);
+  const exponent = (opponent - player) / ELO_EXPECTED_SCORE_DIVISOR;
+  // Avoid numeric overflow for corrupted/extreme legacy values while preserving
+  // the mathematical limiting values (expected score 0 or 1).
+  if (exponent >= 300) return 0;
+  if (exponent <= -300) return 1;
+  return 1 / (1 + (10 ** exponent));
+}
 
+/**
+ * Apply one ranked game's standard Elo update to both players.
+ * whiteScore: 1 = White win, 0.5 = draw, 0 = White loss.
+ * The same integer transfer is applied in opposite directions, preserving the
+ * zero-sum Elo property. The 100-point floor limits the transfer if needed.
+ */
+export function calculateEloChanges(whiteState, blackState, whiteScore, now = Date.now()) {
+  const score = Number(whiteScore);
+  if (![0, 0.5, 1].includes(score)) {
+    throw new RangeError('whiteScore must be 0, 0.5, or 1.');
+  }
+
+  const whiteBefore = normalizeEloState(whiteState);
+  const blackBefore = normalizeEloState(blackState);
+  const expectedWhite = calculateExpectedEloScore(whiteBefore.rating, blackBefore.rating);
+  const requestedTransfer = Math.round(ELO_K_FACTOR * (score - expectedWhite));
+
+  // Normalise JavaScript's negative zero so neutral results serialize and
+  // compare as an ordinary zero in API responses and persisted match records.
+  let transfer = Object.is(requestedTransfer, -0) ? 0 : requestedTransfer;
+  if (transfer > 0) {
+    // Black is the rating loser; do not take the losing player below the floor.
+    transfer = Math.min(transfer, Math.max(0, blackBefore.rating - MIN_ARENA_RATING));
+  } else if (transfer < 0) {
+    // White is the rating loser; do not take the losing player below the floor.
+    transfer = -Math.min(-transfer, Math.max(0, whiteBefore.rating - MIN_ARENA_RATING));
+  }
+  if (transfer === 0) transfer = 0;
+
+  const timestamp = new Date(Number(now)).toISOString();
+  const whiteRating = whiteBefore.rating + transfer;
+  const blackRating = blackBefore.rating - transfer;
+  const whiteAfter = {
+    rating: whiteRating,
+    peakRating: Math.max(whiteBefore.peakRating, whiteRating),
+    ratedGames: whiteBefore.ratedGames + 1,
+    lastRatedAt: timestamp
+  };
+  const blackAfter = {
+    rating: blackRating,
+    peakRating: Math.max(blackBefore.peakRating, blackRating),
+    ratedGames: blackBefore.ratedGames + 1,
+    lastRatedAt: timestamp
+  };
+
+  const oppositeTransfer = transfer === 0 ? 0 : -transfer;
   return {
     whiteBefore,
     blackBefore,
-    whiteAfter: { ...whiteAfter, peakRating: Math.max(finiteNumber(whiteState?.peakRating, whiteBefore.rating), whiteAfter.rating) },
-    blackAfter: { ...blackAfter, peakRating: Math.max(finiteNumber(blackState?.peakRating, blackBefore.rating), blackAfter.rating) },
-    whiteDelta: whiteAfter.rating - whiteBefore.rating,
-    blackDelta: blackAfter.rating - blackBefore.rating
+    whiteAfter,
+    blackAfter,
+    expectedWhite,
+    whiteDelta: transfer,
+    blackDelta: oppositeTransfer
   };
+}
+
+/**
+ * One-time migration from legacy four-pool Glicko-2 or older single-pool data
+ * to the single shared Arena Elo state. The visible Rapid rating is the seed,
+ * while all old pool data and the highest known peak are retained for audit.
+ */
+export function migratePlayerToArenaElo(player, historicalPeak = 0) {
+  if (!player || typeof player !== 'object' || Array.isArray(player)) {
+    throw new TypeError('A player object is required for Arena Elo migration.');
+  }
+
+  const before = JSON.stringify(player);
+  const next = { ...player };
+  const activePools = next.ratingsByFormat && typeof next.ratingsByFormat === 'object'
+    ? next.ratingsByFormat
+    : null;
+  const archivedPools = next.legacyRatingsByFormat && typeof next.legacyRatingsByFormat === 'object'
+    ? next.legacyRatingsByFormat
+    : null;
+  // If a previous interrupted deployment left both active and archived pools,
+  // merge them so no historical format state is discarded. Active values win
+  // for duplicate keys because they are the latest live snapshot.
+  const sourcePools = activePools && archivedPools
+    ? { ...archivedPools, ...activePools }
+    : activePools || archivedPools || {};
+  const poolsToArchive = activePools && archivedPools
+    ? { ...archivedPools, ...activePools }
+    : sourcePools;
+  const rapidRating = Number(sourcePools.rapid?.rating);
+  const existingRating = Number(next.rating);
+
+  if (next.ratingSystemVersion !== ARENA_RATING_SYSTEM_VERSION) {
+    const seedRating = Number.isFinite(rapidRating)
+      ? rapidRating
+      : Number.isFinite(existingRating) ? existingRating : INITIAL_ARENA_RATING;
+    next.rating = normalizeRating(seedRating);
+
+    const poolValues = Object.values(poolsToArchive).filter(value => value && typeof value === 'object');
+    const poolPeaks = poolValues.flatMap(pool => [
+      finiteNumber(pool.peakRating, 0),
+      finiteNumber(pool.rating, 0)
+    ]);
+    next.peakRating = Math.max(
+      next.rating,
+      finiteNumber(next.peakRating, next.rating),
+      finiteNumber(historicalPeak, 0),
+      ...poolPeaks
+    );
+
+    if (Object.keys(poolsToArchive).length) {
+      // JSON data from the store is plain data; JSON cloning makes the archive
+      // detached from any later mutation of the active rating state.
+      next.legacyRatingsByFormat = JSON.parse(JSON.stringify(poolsToArchive));
+    }
+    if (Object.keys(poolsToArchive).length) {
+      next.legacyRatingSystem = next.legacyRatingSystem || next.ratingSystem || 'glicko-2-four-pool';
+    } else if (!next.legacyRatingSystem) {
+      next.legacyRatingSystem = next.ratingSystem || 'legacy-single-pool';
+    }
+
+    const legacyRatedGames = poolValues.reduce((total, pool) =>
+      total + Math.max(0, Math.floor(finiteNumber(pool.games, 0))), 0);
+    next.ratedGames = Math.max(0, Math.floor(finiteNumber(next.ratedGames, legacyRatedGames)));
+
+    const timestamps = [next.lastRatedAt, ...poolValues.map(pool => pool.lastRatedAt)]
+      .filter(value => typeof value === 'string' && Number.isFinite(Date.parse(value)))
+      .sort((a, b) => Date.parse(b) - Date.parse(a));
+    next.lastRatedAt = timestamps[0] || null;
+  } else {
+    // Be defensive about interrupted/manual partial migrations: if an active
+    // legacy pool is still present but has not been archived, preserve it before
+    // deleting the retired active field below. Never reseed an already migrated
+    // player's current Elo rating from the old Rapid value.
+    if (activePools && Object.keys(activePools).length) {
+      const mergedArchive = archivedPools ? { ...archivedPools, ...activePools } : activePools;
+      next.legacyRatingsByFormat = JSON.parse(JSON.stringify(mergedArchive));
+      next.legacyRatingSystem = next.legacyRatingSystem || 'glicko-2-four-pool';
+    }
+    next.rating = normalizeRating(next.rating);
+    next.peakRating = Math.max(next.rating, finiteNumber(next.peakRating, next.rating), finiteNumber(historicalPeak, 0));
+    next.ratedGames = Math.max(0, Math.floor(finiteNumber(next.ratedGames, 0)));
+    if (typeof next.lastRatedAt !== 'string' || !Number.isFinite(Date.parse(next.lastRatedAt))) next.lastRatedAt = null;
+  }
+
+  next.ratingSystem = ARENA_RATING_SYSTEM;
+  next.ratingSystemVersion = ARENA_RATING_SYSTEM_VERSION;
+  delete next.ratingsByFormat;
+  delete next.ratingDeviation;
+  delete next.ratingVolatility;
+  delete next.ratingFormat;
+
+  return { player: next, migrated: JSON.stringify(next) !== before };
 }

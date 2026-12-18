@@ -51,3 +51,27 @@ test('invalid Firebase token is never passed to the multiplayer socket as a serv
   assert.doesNotMatch(authModals, /token:\s*idToken/);
   assert.match(app, /String\(prior\.token\)\.startsWith\('local_'\)/);
 });
+
+
+test('Arena rating uses one shared Elo system and exposes no active Glicko pools', () => {
+  assert.match(server, /migratePlayerToArenaElo\(player,\s*historicalPeak\)/);
+  assert.match(server, /ratingSystem:\s*ARENA_RATING_SYSTEM/);
+  assert.match(server, /ratingKFactor:\s*ELO_K_FACTOR/);
+  assert.doesNotMatch(server, /getRatingFormatForTimeControl|calculateGlicko2Changes|inflateRatingDeviationForInactivity/);
+  assert.doesNotMatch(server, /getPlayerRatingState\(player,\s*['"]rapid['"]\)/);
+  assert.doesNotMatch(app, /ratingsByFormat|ratingDeviation|ratingVolatility|selectedFormat|Rating pool/);
+});
+
+test('legacy Glicko pools are archived and migration is versioned and idempotent', async () => {
+  const progression = await read('../shared/progression.js');
+  assert.match(progression, /ARENA_RATING_SYSTEM_VERSION\s*=\s*['"]arena-elo-v1['"]/);
+  assert.match(progression, /legacyRatingsByFormat/);
+  assert.match(progression, /next\.ratingSystemVersion !== ARENA_RATING_SYSTEM_VERSION/);
+  assert.match(progression, /const seedRating = Number\.isFinite\(rapidRating\)/);
+});
+
+test('historical Glicko match deltas are not labelled as current Arena Elo', () => {
+  assert.match(app, /match\.ratingSystem === ARENA_RATING_SYSTEM/);
+  assert.match(app, /const ratingDelta = isCurrentArenaElo \? match\.ratingChanges\?\.\[playerId\] : undefined/);
+  assert.match(app, /Historical ranked result · archived rating/);
+});

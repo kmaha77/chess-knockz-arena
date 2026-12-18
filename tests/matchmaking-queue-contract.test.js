@@ -176,9 +176,10 @@ test('frontend tells both players a decline returns them to the queue', () => {
   assert.match(app, /Both players are back in the queue/);
 });
 
-test('matchmaking uses the displayed Rapid Arena Rating across all time controls', () => {
+test('matchmaking uses the same universal Arena Elo for every supported time control', () => {
   const body = section(server, "socket.on('find-match'", "socket.on('cancel-match'");
-  assert.match(body, /const matchmakingRating = getPlayerRatingState\(player, 'rapid'\)/);
-  assert.match(body, /rating: Number\(matchmakingRating\.rating\)/);
-  assert.doesNotMatch(body, /rating: Number\(ratingState\.rating\)/);
+  assert.match(body, /const matchmakingRating = Math\.max\(MIN_ARENA_RATING, Number\(player\.rating\)/);
+  assert.match(body, /rating: matchmakingRating/);
+  assert.doesNotMatch(body, /ratingDeviation/);
+  assert.doesNotMatch(body, /ratingsByFormat/);
 });

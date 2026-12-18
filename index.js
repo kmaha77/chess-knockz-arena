@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { Client as PgClient } from 'pg';
 import { Chess } from 'chess.js';
-import { calculateGlicko2Changes, createInitialRatingState, createInitialRatingsByFormat, getRatingDivision, getRatingFormatForTimeControl, inflateRatingDeviationForInactivity, RATING_FORMATS, INITIAL_ARENA_RATING, MIN_ARENA_RATING } from './progression.js';
+import { getRatingDivision, migratePlayerToArenaElo, INITIAL_ARENA_RATING, MIN_ARENA_RATING, ARENA_RATING_SYSTEM, ARENA_RATING_SYSTEM_VERSION, ELO_K_FACTOR } from './progression.js';
 import {
   createHash, createHmac, randomBytes, randomUUID, timingSafeEqual, scrypt as scryptCallback
 } from 'node:crypto';
@@ -97,32 +97,18 @@ function cleanName(value) {
   const name = String(value || 'Guest Player').replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, 24);
   return name || 'Guest Player';
 }
-function getPlayerRatingState(player, format = 'rapid') {
-  const selectedFormat = RATING_FORMATS.some(item => item.id === format) ? format : 'rapid';
-  return player?.ratingsByFormat?.[selectedFormat] || createInitialRatingState(player?.rating);
-}
 function getPuzzleCompletionCount(player) {
   if (process.env.DATABASE_URL) return puzzleCompletionCounts.get(player.id) || 0;
   return Array.isArray(player.completedPuzzleIds) ? player.completedPuzzleIds.length : 0;
 }
-function publicPlayer(player, format = 'rapid') {
-  const selectedRating = getPlayerRatingState(player, format);
-  const ratingsByFormat = Object.fromEntries(RATING_FORMATS.map(({ id }) => {
-    const state = getPlayerRatingState(player, id);
-    return [id, {
-      rating: Number(state.rating) || INITIAL_ARENA_RATING,
-      rd: Number(state.rd) || 350,
-      volatility: Number(state.volatility) || 0.06,
-      peakRating: Math.max(Number(state.peakRating) || 0, Number(state.rating) || INITIAL_ARENA_RATING),
-      games: Math.max(0, Number(state.games) || 0)
-    }];
-  }));
+function publicPlayer(player) {
+  const rating = Math.max(MIN_ARENA_RATING, Number(player.rating) || INITIAL_ARENA_RATING);
   return {
     id: player.id, name: player.name, accountType: player.accountType || (player.passwordHash ? 'email' : player.firebaseUid ? 'firebase' : 'guest'),
-    country: player.country || '', rating: selectedRating.rating, ratingDeviation: selectedRating.rd,
-    ratingVolatility: selectedRating.volatility, ratingFormat: format, ratingsByFormat,
-    peakRating: Math.max(Number(player.peakRating) || 0, Number(player.rating) || INITIAL_ARENA_RATING),
-    ratingDivision: getRatingDivision(selectedRating.rating).name,
+    country: player.country || '', rating, ratingSystem: ARENA_RATING_SYSTEM, ratingKFactor: ELO_K_FACTOR,
+    ratedGames: Math.max(0, Number(player.ratedGames) || 0),
+    peakRating: Math.max(Number(player.peakRating) || 0, rating),
+    ratingDivision: getRatingDivision(rating).name,
     wins: player.wins, losses: player.losses, draws: player.draws,
     games: player.games, puzzlesSolved: getPuzzleCompletionCount(player),
     createdAt: player.createdAt
@@ -133,7 +119,8 @@ function createPlayer(name) {
   const now = new Date().toISOString();
   const player = {
     id, name: cleanName(name), rating: INITIAL_ARENA_RATING, peakRating: INITIAL_ARENA_RATING,
-    ratingsByFormat: createInitialRatingsByFormat(),
+    ratedGames: 0, lastRatedAt: null,
+    ratingSystem: ARENA_RATING_SYSTEM, ratingSystemVersion: ARENA_RATING_SYSTEM_VERSION,
     wins: 0, losses: 0, draws: 0, games: 0,
     ...(process.env.DATABASE_URL ? {} : { completedPuzzleIds: [] }),
     createdAt: now, updatedAt: now
@@ -735,41 +722,18 @@ async function loadStore() {
     await saveStore();
   }
 
-  // Migrate legacy single-pool Elo records to four independent Glicko-2 pools.
-  // Preserve the prior Arena Rating in every new pool so no existing player loses points.
+  // One-time migration to a single shared Chess Knockz Arena Elo rating.
+  // The visible Rapid rating seeds the new rating; all former Glicko pools are archived.
   let migratedPlayers = false;
   for (const player of Object.values(store.players)) {
-    if (!Number.isFinite(Number(player.rating))) {
-      player.rating = INITIAL_ARENA_RATING;
-      migratedPlayers = true;
-    }
-    const legacyRating = Math.max(MIN_ARENA_RATING, Number(player.rating) || INITIAL_ARENA_RATING);
-    const legacyPeak = Math.max(legacyRating, Number(player.peakRating) || legacyRating);
-    const existingPools = player.ratingsByFormat && typeof player.ratingsByFormat === 'object' ? player.ratingsByFormat : {};
-    const normalizedPools = {};
-    for (const { id } of RATING_FORMATS) {
-      const existing = existingPools[id] && typeof existingPools[id] === 'object' ? existingPools[id] : {};
-      const rating = Math.max(MIN_ARENA_RATING, Number.isFinite(Number(existing.rating)) ? Number(existing.rating) : legacyRating);
-      normalizedPools[id] = {
-        rating,
-        rd: Math.min(350, Math.max(30, Number.isFinite(Number(existing.rd)) ? Number(existing.rd) : 350)),
-        volatility: Math.min(0.2, Math.max(0.01, Number.isFinite(Number(existing.volatility)) ? Number(existing.volatility) : 0.06)),
-        peakRating: Math.max(rating, Number(existing.peakRating) || legacyPeak),
-        games: Math.max(0, Number(existing.games) || 0),
-        lastRatedAt: existing.lastRatedAt || null
-      };
-    }
-    if (!player.ratingsByFormat || JSON.stringify(player.ratingsByFormat) !== JSON.stringify(normalizedPools)) migratedPlayers = true;
-    player.ratingsByFormat = normalizedPools;
-    player.rating = normalizedPools.rapid.rating;
     const historicalPeak = store.matches.reduce((peak, match) => {
       const whiteRating = match?.white?.id === player.id ? Number(match.white.rating) : 0;
       const blackRating = match?.black?.id === player.id ? Number(match.black.rating) : 0;
       return Math.max(peak, Number.isFinite(whiteRating) ? whiteRating : 0, Number.isFinite(blackRating) ? blackRating : 0);
     }, 0);
-    const nextPeak = Math.max(legacyPeak, historicalPeak, ...Object.values(normalizedPools).map(pool => pool.peakRating));
-    if (player.peakRating !== nextPeak) {
-      player.peakRating = nextPeak;
+    const migration = migratePlayerToArenaElo(player, historicalPeak);
+    if (migration.migrated) {
+      Object.assign(player, migration.player);
       migratedPlayers = true;
     }
     for (const retiredField of ['rankedXp', 'rankedRewardDate', 'rankedRewardGames']) {
@@ -1362,7 +1326,12 @@ async function finishRoom(room, outcome) {
         id: persisted.match.id,
         result: persisted.match.result,
         rated: room.rated,
-        ratingFormat: persisted.match.ratingFormat,
+        ratingSystem: persisted.match.ratingSystem || null,
+        ratingKFactor: persisted.match.ratingKFactor == null
+          ? null
+          : Number.isFinite(Number(persisted.match.ratingKFactor))
+            ? Number(persisted.match.ratingKFactor)
+            : null,
       },
     });
     emitArenaStats();
@@ -2233,34 +2202,33 @@ app.post('/api/puzzles/complete', authHttp, async (request, response) => {
 
 function getLeaderboardScope(request) {
   const countryQuery = String(request.query.country || '').trim().toLocaleLowerCase();
-  const allowedFormats = new Set(RATING_FORMATS.map(item => item.id));
-  const requestedFormat = String(request.query.format || '').toLowerCase();
-  const ratingFormat = allowedFormats.has(requestedFormat) ? requestedFormat : 'rapid';
   const eligiblePlayers = Object.values(store.players).filter(isRegisteredLeaderboardPlayer);
   const scopedPlayers = countryQuery
     ? eligiblePlayers.filter(player => String(player.country || '').trim().toLocaleLowerCase() === countryQuery)
     : eligiblePlayers;
   const sortedPlayers = scopedPlayers.slice().sort((a, b) =>
-    getPlayerRatingState(b, ratingFormat).rating - getPlayerRatingState(a, ratingFormat).rating ||
-    (Number(b.wins) || 0) - (Number(a.wins) || 0)
+    (Number(b.rating) || INITIAL_ARENA_RATING) - (Number(a.rating) || INITIAL_ARENA_RATING) ||
+    (Number(b.wins) || 0) - (Number(a.wins) || 0) ||
+    getPuzzleCompletionCount(b) - getPuzzleCompletionCount(a) ||
+    String(a.name || '').localeCompare(String(b.name || ''))
   );
-  return { sortedPlayers, ratingFormat, countryQuery };
+  return { sortedPlayers, countryQuery };
 }
 
 app.get('/api/leaderboard/me', authHttp, (request, response) => {
   if (!isRegisteredLeaderboardPlayer(request.player)) {
     return response.status(403).json({ error: 'A registered account is required for leaderboard ranking.' });
   }
-  const { sortedPlayers, ratingFormat, countryQuery } = getLeaderboardScope(request);
+  const { sortedPlayers, countryQuery } = getLeaderboardScope(request);
   const rankIndex = sortedPlayers.findIndex(player => player.id === request.playerId);
   const playerMatchesScope = rankIndex >= 0;
   response.json({
     player: playerMatchesScope
-      ? { rank: rankIndex + 1, ...publicPlayer(sortedPlayers[rankIndex], ratingFormat) }
+      ? { rank: rankIndex + 1, ...publicPlayer(sortedPlayers[rankIndex]) }
       : null,
     rank: playerMatchesScope ? rankIndex + 1 : null,
     totalPlayers: sortedPlayers.length,
-    format: ratingFormat,
+    ratingSystem: ARENA_RATING_SYSTEM,
     scope: countryQuery ? 'country' : 'worldwide'
   });
 });
@@ -2315,10 +2283,10 @@ app.get('/api/leaderboard', (request, response) => {
     if (!countryMap.has(key)) countryMap.set(key, country);
   }
 
-  const { sortedPlayers, ratingFormat, countryQuery } = getLeaderboardScope(request);
+  const { sortedPlayers, countryQuery } = getLeaderboardScope(request);
   // Worldwide is intentionally capped at Top 50; a country view ranks that country's full pool.
   const rankedPlayers = countryQuery ? sortedPlayers : sortedPlayers.slice(0, 50);
-  const players = rankedPlayers.map((player, index) => ({ rank: index + 1, ...publicPlayer(player, ratingFormat) }));
+  const players = rankedPlayers.map((player, index) => ({ rank: index + 1, ...publicPlayer(player) }));
 
   // Optional auth lets one leaderboard request return both public standings
   // and this viewer's actual rank. Guests and anonymous visitors remain public.
@@ -2331,11 +2299,11 @@ app.get('/api/leaderboard', (request, response) => {
     personal = {
       rank: personalIndex >= 0 ? personalIndex + 1 : null,
       totalPlayers: sortedPlayers.length,
-      player: personalIndex >= 0 ? { rank: personalIndex + 1, ...publicPlayer(sortedPlayers[personalIndex], ratingFormat) } : null
+      player: personalIndex >= 0 ? { rank: personalIndex + 1, ...publicPlayer(sortedPlayers[personalIndex]) } : null
     };
   }
   response.json({
-    players, format: ratingFormat,
+    players, ratingSystem: ARENA_RATING_SYSTEM,
     countries: Array.from(countryMap.values()).sort((a, b) => a.localeCompare(b)),
     personal,
     stats: getArenaStats()
@@ -2455,9 +2423,7 @@ io.on('connection', socket => {
       emitMatchmakingOfferToEntry(activeOffer, existingEntry);
       return;
     }
-    const ratingFormat = getRatingFormatForTimeControl(timeControl);
-    const ratingState = getPlayerRatingState(player, ratingFormat);
-    const matchmakingRating = getPlayerRatingState(player, 'rapid');
+    const matchmakingRating = Math.max(MIN_ARENA_RATING, Number(player.rating) || INITIAL_ARENA_RATING);
     const previous = matchmakingQueue.get(player.id);
     const sameSearch = previous && previous.socketId === socket.id && previous.timeControl === timeControl;
     const queuedAt = sameSearch ? previous.queuedAt : Date.now();
@@ -2465,8 +2431,7 @@ io.on('connection', socket => {
       playerId: player.id,
       socketId: socket.id,
       name: player.name,
-      rating: Number(matchmakingRating.rating) || INITIAL_ARENA_RATING,
-      ratingDeviation: Number(ratingState.rd) || 350,
+      rating: matchmakingRating,
       timeControl,
       queuedAt
     };
